@@ -17,17 +17,24 @@
     body{display:grid;place-items:center}.launch{text-align:center;display:grid;justify-items:center;gap:14px;padding:24px}
     img{width:76px;height:76px;border-radius:22px}.name{font-size:19px;font-weight:750;letter-spacing:.01em}.sub{font-size:12px;color:#999}
   </style>
-  <script>
-    (() => {
-      let page = 'mediaplayer1.html';
-      try {
-        const saved = (localStorage.getItem('play-media:last-page') || '').toLowerCase();
-        if (saved === 'mediaplayer1.html' || saved === 'mediaplayer2.html') page = saved;
-      } catch (_) {}
-      // Replace the launcher entry so Back does not return to this redirect page.
-      location.replace('./' + page);
-    })();
-  </script>
+  
+<script>
+  (() => {
+    let page = 'MediaPlayer1.html';
+
+    try {
+      const saved = (localStorage.getItem('play-media:last-page') || '').toLowerCase();
+
+      if (saved === 'mediaplayer2.html') {
+        page = 'MediaPlayer2.html';
+      }
+    } catch (_) {}
+
+    // Open the correct case-sensitive filename.
+    location.replace('./' + page);
+  })();
+</script>
+
 </head>
 <body>
   <main class="launch">
