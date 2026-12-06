@@ -1,13 +1,14 @@
-/* Play Media: remembered media-folder access + service-worker registration.
-   Read-only File System Access API integration.
-   The browser can access only folders the user explicitly selects. */
+/* Play Media: multi-folder access + automatic restore + service-worker registration.
+   Each folder is explicitly selected by the user. Saved directory handles are
+   stored in IndexedDB. This does not grant whole-device Android media access. */
 (() => {
   'use strict';
 
   const DB_NAME = 'play-media-local-library';
-  const DB_VERSION = 1; // Keep version 1 to preserve existing saved handles.
+  const DB_VERSION = 1; // Preserve the existing database and object store.
   const STORE_NAME = 'handles';
-  const HANDLE_KEY = 'media-folder';
+  const MULTI_HANDLE_KEY = 'media-folders';
+  const LEGACY_HANDLE_KEY = 'media-folder'; // Existing single-folder installation.
 
   const MEDIA_EXT = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|weba|mp4|m4v|webm|mov|ogv|mkv|srt|vtt)$/i;
 
@@ -16,10 +17,9 @@
   const SCAN_PROGRESS_INTERVAL = 8;
   const FILE_PROGRESS_INTERVAL = 50;
 
-  let savedDirectory = null;
+  let savedDirectories = [];
   let busy = false;
   let restoring = true;
-  let needsNewFolder = false;
 
   function supportsSavedFolders() {
     const secure = window.isSecureContext ||
@@ -70,12 +70,10 @@
       : type === 'success'
         ? '#dff1e5'
         : '#f4f5f6';
-
     node.style.color = '#111318';
     node.style.opacity = '1';
 
     clearTimeout(node._hideTimer);
-
     node._hideTimer = setTimeout(() => {
       node.style.opacity = '0';
     }, timeout);
@@ -99,29 +97,23 @@
 
       request.onupgradeneeded = () => {
         const db = request.result;
-
         if (!db.objectStoreNames.contains(STORE_NAME)) {
           db.createObjectStore(STORE_NAME);
         }
       };
 
       request.onsuccess = () => resolve(request.result);
-
       request.onerror = () => reject(
         request.error || new Error('Could not open local folder storage')
       );
-
       request.onblocked = () => reject(
         new Error('Local folder storage is busy in another tab')
       );
     });
   }
 
-  // All IndexedDB operations close their connection on success or failure.
-  async function runStoreOperation(mode, createRequest) {
-    const db = await openDb();
-
-    return new Promise((resolve, reject) => {
+  function runStoreOperation(mode, createRequest) {
+    return openDb().then(db => new Promise((resolve, reject) => {
       let transaction;
       let request;
       let result;
@@ -130,11 +122,7 @@
       const finish = (callback, value) => {
         if (settled) return;
         settled = true;
-
-        try {
-          db.close();
-        } catch (_) {}
-
+        try { db.close(); } catch (_) {}
         callback(value);
       };
 
@@ -143,51 +131,152 @@
         request = createRequest(transaction.objectStore(STORE_NAME));
 
         if (request) {
-          request.onsuccess = () => {
-            result = request.result;
-          };
-
-          request.onerror = () => {
-            finish(
-              reject,
-              request.error || new Error('Local folder storage request failed')
-            );
-          };
+          request.onsuccess = () => { result = request.result; };
+          request.onerror = () => finish(
+            reject,
+            request.error || new Error('Local folder storage request failed')
+          );
         }
 
         transaction.oncomplete = () => finish(resolve, result);
+        transaction.onerror = () => finish(
+          reject,
+          transaction.error || new Error('Local folder storage transaction failed')
+        );
+        transaction.onabort = () => finish(
+          reject,
+          transaction.error || new Error('Local folder storage transaction was cancelled')
+        );
+      } catch (error) {
+        finish(reject, error);
+      }
+    }));
+  }
 
-        transaction.onerror = () => {
-          finish(
-            reject,
-            transaction.error || new Error('Local folder storage transaction failed')
-          );
-        };
+  async function readSavedDirectoryValues() {
+    const db = await openDb();
 
-        transaction.onabort = () => {
-          finish(
-            reject,
-            transaction.error || new Error('Local folder storage transaction was cancelled')
-          );
-        };
+    return new Promise((resolve, reject) => {
+      let transaction;
+      let multiRequest;
+      let legacyRequest;
+      let settled = false;
+
+      const finish = (callback, value) => {
+        if (settled) return;
+        settled = true;
+        try { db.close(); } catch (_) {}
+        callback(value);
+      };
+
+      try {
+        transaction = db.transaction(STORE_NAME, 'readonly');
+        const store = transaction.objectStore(STORE_NAME);
+        multiRequest = store.get(MULTI_HANDLE_KEY);
+        legacyRequest = store.get(LEGACY_HANDLE_KEY);
+
+        transaction.oncomplete = () => finish(resolve, {
+          multi: multiRequest.result,
+          legacy: legacyRequest.result
+        });
+
+        transaction.onerror = () => finish(
+          reject,
+          transaction.error || new Error('Could not read saved media folders')
+        );
+
+        transaction.onabort = () => finish(
+          reject,
+          transaction.error || new Error('Reading saved media folders was cancelled')
+        );
       } catch (error) {
         finish(reject, error);
       }
     });
   }
 
-  function getSavedDirectory() {
-    return runStoreOperation(
-      'readonly',
-      store => store.get(HANDLE_KEY)
+  function saveDirectories(handles) {
+    return runStoreOperation('readwrite', store =>
+      store.put(handles, MULTI_HANDLE_KEY)
     );
   }
 
-  function saveDirectory(handle) {
-    return runStoreOperation(
-      'readwrite',
-      store => store.put(handle, HANDLE_KEY)
-    );
+  function isDirectoryHandle(value) {
+    return !!value &&
+      value.kind === 'directory' &&
+      typeof value.values === 'function';
+  }
+
+  async function sameDirectory(a, b) {
+    if (a === b) return true;
+
+    if (a && typeof a.isSameEntry === 'function') {
+      try {
+        return await a.isSameEntry(b);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    return false;
+  }
+
+  async function getSavedDirectories() {
+    const stored = await readSavedDirectoryValues();
+    const candidates = [];
+
+    if (Array.isArray(stored.multi)) {
+      candidates.push(...stored.multi);
+    } else if (isDirectoryHandle(stored.multi)) {
+      candidates.push(stored.multi);
+    }
+
+    // Import the old single-folder handle without losing the user's existing selection.
+    if (isDirectoryHandle(stored.legacy)) {
+      candidates.push(stored.legacy);
+    }
+
+    const unique = [];
+
+    for (const candidate of candidates) {
+      if (!isDirectoryHandle(candidate)) continue;
+
+      let duplicate = false;
+      for (const existing of unique) {
+        if (await sameDirectory(candidate, existing)) {
+          duplicate = true;
+          break;
+        }
+      }
+
+      if (!duplicate) unique.push(candidate);
+    }
+
+    // Migrate a legacy single-folder installation to the multi-folder key.
+    if (unique.length && !Array.isArray(stored.multi)) {
+      try {
+        await saveDirectories(unique);
+      } catch (error) {
+        console.warn('Play Media could not migrate the saved folder:', error);
+      }
+    }
+
+    return unique;
+  }
+
+  function getFolderRecords(handles) {
+    const nameCounts = new Map();
+
+    return handles.map(handle => {
+      const baseName = handle.name || 'Media folder';
+      const count = (nameCounts.get(baseName) || 0) + 1;
+      nameCounts.set(baseName, count);
+
+      return {
+        handle,
+        label: count === 1 ? baseName : `${baseName} (${count})`
+      };
+    });
   }
 
   function markFolderButton() {
@@ -197,32 +286,24 @@
     const supported = supportsSavedFolders();
 
     button.title = supported
-      ? 'Load your remembered media folder or choose another folder'
+      ? 'Add another media folder to your Play Media library'
       : 'Choose a media folder';
 
     button.setAttribute(
       'aria-label',
-      supported
-        ? 'Load remembered media folder or choose another folder'
-        : 'Choose media folder'
+      supported ? 'Add another media folder' : 'Choose media folder'
     );
   }
 
   function wakeWorkers(waitingWorkers) {
-    for (const wake of waitingWorkers) {
-      wake();
-    }
-
+    const waiting = [...waitingWorkers];
     waitingWorkers.clear();
+    waiting.forEach(wake => wake());
   }
 
-  // Traverse folders with a shared queue.
-  // A cursor avoids repeated Array.shift() work.
-  async function collectFileEntries(rootDirectory, onProgress) {
-    const directoryQueue = [
-      { directory: rootDirectory, path: '' }
-    ];
-
+  // Recursively collect entries using a shared queue and a bounded worker pool.
+  async function collectFileEntries(rootDirectory, rootLabel, onProgress) {
+    const directoryQueue = [{ directory: rootDirectory, path: '' }];
     const fileEntries = [];
     const waitingWorkers = new Set();
 
@@ -238,29 +319,24 @@
 
         if (queueCursor < directoryQueue.length) {
           const task = directoryQueue[queueCursor++];
-
           activeDirectories++;
 
           try {
             for await (const entry of task.directory.values()) {
-              const relativePath = task.path
+              const innerPath = task.path
                 ? `${task.path}/${entry.name}`
                 : entry.name;
 
               if (entry.kind === 'directory') {
                 directoryQueue.push({
                   directory: entry,
-                  path: relativePath
+                  path: innerPath
                 });
-
                 wakeWorkers(waitingWorkers);
-              } else if (
-                entry.kind === 'file' &&
-                MEDIA_EXT.test(entry.name)
-              ) {
+              } else if (entry.kind === 'file' && MEDIA_EXT.test(entry.name)) {
                 fileEntries.push({
                   entry,
-                  relativePath
+                  relativePath: `${rootLabel}/${innerPath}`
                 });
               }
             }
@@ -271,18 +347,16 @@
               onProgress &&
               scannedDirectories % SCAN_PROGRESS_INTERVAL === 0
             ) {
-              onProgress(scannedDirectories, directoryQueue.length);
+              onProgress(scannedDirectories);
             }
           } catch (error) {
             if (!task.path) {
-              // A root-folder failure means the selected library cannot be scanned.
               fatalError = error;
             } else {
               skippedDirectories++;
-
               console.warn(
                 'Play Media skipped an unreadable subfolder:',
-                task.path,
+                `${rootLabel}/${task.path}`,
                 error
               );
             }
@@ -302,12 +376,9 @@
       }
     }
 
-    // Start the full worker pool; the root queue grows as subfolders are discovered.
-    const workerCount = DIRECTORY_SCAN_CONCURRENCY;
-
     await Promise.all(
       Array.from(
-        { length: workerCount },
+        { length: DIRECTORY_SCAN_CONCURRENCY },
         () => scanWorker()
       )
     );
@@ -318,10 +389,7 @@
       a.relativePath.localeCompare(
         b.relativePath,
         undefined,
-        {
-          numeric: true,
-          sensitivity: 'base'
-        }
+        { numeric: true, sensitivity: 'base' }
       )
     );
 
@@ -339,18 +407,15 @@
         value: relativePath
       });
     } catch (_) {
-      try {
-        file.webkitRelativePath = relativePath;
-      } catch (_) {}
+      try { file.webkitRelativePath = relativePath; } catch (_) {}
     }
 
     return file;
   }
 
-  // Resolve File objects concurrently while retaining their sorted order.
+  // Resolve File objects concurrently without changing their sorted order.
   async function materializeFiles(fileEntries, onProgress) {
     const files = new Array(fileEntries.length);
-
     let nextFile = 0;
     let completed = 0;
     let skippedFiles = 0;
@@ -358,21 +423,15 @@
     async function fileWorker() {
       while (true) {
         const index = nextFile++;
-
         if (index >= fileEntries.length) return;
 
         const item = fileEntries[index];
 
         try {
           const file = await item.entry.getFile();
-
-          files[index] = attachRelativePath(
-            file,
-            item.relativePath
-          );
+          files[index] = attachRelativePath(file, item.relativePath);
         } catch (error) {
           skippedFiles++;
-
           console.warn(
             'Play Media skipped a file that could not be read:',
             item.relativePath,
@@ -400,10 +459,7 @@
     );
 
     await Promise.all(
-      Array.from(
-        { length: workerCount },
-        () => fileWorker()
-      )
+      Array.from({ length: workerCount }, () => fileWorker())
     );
 
     return {
@@ -447,118 +503,154 @@
       delete input.dataset.pmAutoRestore;
     }
 
-    input.dispatchEvent(
-      new Event('change', { bubbles: true })
-    );
+    input.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
-  async function loadDirectory(handle, automatic = false) {
+  // On startup, all permitted folders are imported together. When a new folder
+  // is selected later, only that folder is imported; the player appends its items.
+  async function loadDirectories(records, automatic = false, strict = false) {
     if (busy) {
-      notice('Your media folder is already loading.', 'info');
-      return false;
+      notice('Your media library is already loading.', 'info');
+      return { loadedFiles: 0, busy: true };
+    }
+
+    if (!records.length) {
+      return { loadedFiles: 0 };
     }
 
     busy = true;
 
     try {
-      const input =
-        document.getElementById('dirIn') ||
-        document.getElementById('fileIn');
+      const allEntries = [];
+      let skippedDirectories = 0;
+      let skippedFolders = 0;
+      let scannedFolders = 0;
 
-      if (!input) {
-        throw new Error('The player file input was not found');
-      }
+      for (const record of records) {
+        const { handle, label } = record;
 
-      if (typeof DataTransfer !== 'function') {
-        throw new Error(
-          'This browser cannot pass the selected folder contents to the player'
-        );
-      }
+        notice(`Scanning “${label}”…`, 'info', 30000);
 
-      notice(`Scanning “${handle.name}”…`, 'info', 30000);
+        try {
+          const scan = await collectFileEntries(
+            handle,
+            label,
+            done => {
+              notice(
+                `Scanning “${label}”… ${formatNumber(done)} folders checked`,
+                'info',
+                30000
+              );
+            }
+          );
 
-      const scan = await collectFileEntries(
-        handle,
-        (done) => {
-          notice(
-            `Scanning folders… ${formatNumber(done)} checked`,
-            'info',
-            30000
+          allEntries.push(...scan.fileEntries);
+          skippedDirectories += scan.skippedDirectories;
+          scannedFolders++;
+        } catch (error) {
+          if (strict) throw error;
+          skippedFolders++;
+          console.warn(
+            'Play Media could not scan a saved folder:',
+            label,
+            error
           );
         }
+      }
+
+      allEntries.sort((a, b) =>
+        a.relativePath.localeCompare(
+          b.relativePath,
+          undefined,
+          { numeric: true, sensitivity: 'base' }
+        )
       );
 
-      if (!scan.fileEntries.length) {
+      if (!allEntries.length) {
         notice(
-          `No supported media or subtitle files were found in “${handle.name}”.`,
-          'error',
+          'No supported media or subtitle files were found in the accessible folders.',
+          'info',
           6000
         );
 
-        return false;
+        return {
+          loadedFiles: 0,
+          scannedFolders,
+          skippedFolders,
+          skippedDirectories
+        };
       }
 
       notice(
-        `Found ${formatNumber(scan.fileEntries.length)} files. Preparing your library…`,
+        `Found ${formatNumber(allEntries.length)} files. Preparing your library…`,
         'info',
         30000
       );
 
-      const result = await materializeFiles(
-        scan.fileEntries,
-        (done, total) => {
-          notice(
-            `Preparing library… ${formatNumber(done)} / ${formatNumber(total)}`,
-            'info',
-            30000
-          );
-        }
-      );
+      const result = await materializeFiles(allEntries, (done, total) => {
+        notice(
+          `Preparing library… ${formatNumber(done)} / ${formatNumber(total)}`,
+          'info',
+          30000
+        );
+      });
 
       if (!result.files.length) {
         notice(
-          'The folder was found, but none of its files could be read. Reconnect the folder and try again.',
+          'The folders were found, but their files could not be read. Reconnect the folders and try again.',
           'error',
           6500
         );
 
-        return false;
+        return {
+          loadedFiles: 0,
+          scannedFolders,
+          skippedFolders,
+          skippedDirectories,
+          skippedFiles: result.skippedFiles
+        };
       }
 
       sendFilesToExistingPlayer(result.files, automatic);
 
       let message =
-        `${formatNumber(result.files.length)} files loaded from “${handle.name}”.`;
+        `${formatNumber(result.files.length)} files imported from ${formatNumber(scannedFolders)} folder${scannedFolders === 1 ? '' : 's'}.`;
 
       const skipped =
-        result.skippedFiles + scan.skippedDirectories;
+        result.skippedFiles + skippedDirectories + skippedFolders;
 
       if (skipped) {
-        message +=
-          ` ${formatNumber(skipped)} item${skipped === 1 ? '' : 's'} skipped.`;
+        message += ` ${formatNumber(skipped)} item${skipped === 1 ? '' : 's'} skipped.`;
       }
 
       notice(message, 'success', 5200);
-      return true;
+
+      return {
+        loadedFiles: result.files.length,
+        scannedFolders,
+        skippedFolders,
+        skippedDirectories,
+        skippedFiles: result.skippedFiles
+      };
     } catch (error) {
-      console.error('Play Media folder load failed:', error);
+      console.error('Play Media folder import failed:', error);
 
       notice(
         error && error.message
-          ? `Could not load that folder: ${error.message}`
+          ? `Could not load the folder: ${error.message}`
           : 'Could not read that folder. Choose it again and retry.',
         'error',
         6500
       );
 
-      return false;
+      return { loadedFiles: 0, error };
     } finally {
       busy = false;
     }
   }
 
-  async function chooseNewDirectory() {
-    // Call the picker before the first await so the click's user activation is preserved.
+  async function chooseAndAddDirectory() {
+    // Invoke the picker synchronously from the user's click gesture.
     let pickerPromise;
 
     try {
@@ -571,7 +663,6 @@
 
       console.error('Play Media folder picker failed:', error);
       notice('The folder picker could not be opened. Try again.', 'error');
-
       return;
     }
 
@@ -585,46 +676,71 @@
 
       if (permission !== 'granted') {
         notice(
-          'Read access was not granted for that folder.',
-          'error'
+          'Read access was not granted for that folder. Choose it again and allow access.',
+          'error',
+          6000
         );
-
         return;
       }
 
-      // Keep the previous saved handle until the new handle has been selected.
-      savedDirectory = handle;
-      needsNewFolder = false;
+      // Replace an existing entry if this is the same directory; otherwise append it.
+      const nextDirectories = [...savedDirectories];
+      let existingIndex = -1;
 
-      let remembered = true;
-
-      try {
-        await saveDirectory(handle);
-      } catch (error) {
-        remembered = false;
-
-        console.warn(
-          'Play Media could not remember this folder:',
-          error
-        );
+      for (let i = 0; i < nextDirectories.length; i++) {
+        if (await sameDirectory(handle, nextDirectories[i])) {
+          existingIndex = i;
+          break;
+        }
       }
 
-      const loaded = await loadDirectory(handle, false);
+      if (existingIndex >= 0) {
+        nextDirectories[existingIndex] = handle;
+      } else {
+        nextDirectories.push(handle);
+      }
 
-      if (loaded && !remembered) {
+      // Update memory first so this selection remains usable even if IndexedDB fails.
+      savedDirectories = nextDirectories;
+
+      let remembered = true;
+      try {
+        await saveDirectories(savedDirectories);
+      } catch (error) {
+        remembered = false;
+        console.warn('Play Media could not save the folder collection:', error);
+      }
+
+      const record = getFolderRecords(savedDirectories)
+        .find(item => item.handle === handle);
+
+      const result = await loadDirectories(
+        record ? [record] : [{ handle, label: handle.name || 'Media folder' }],
+        false,
+        true
+      );
+
+      if (!remembered && result.loadedFiles) {
         notice(
-          'Media loaded, but browser storage could not remember this folder for next time.',
+          'Folder added for this session, but browser storage could not remember it for next time.',
           'info',
           6500
+        );
+      } else if (remembered && result.loadedFiles && existingIndex >= 0) {
+        notice(
+          `“${handle.name}” is already in your saved folders. Its files were checked again.`,
+          'success',
+          5200
         );
       }
     } catch (error) {
       if (error && error.name === 'AbortError') return;
 
       console.error('Play Media folder selection failed:', error);
-
       notice(
-        'Folder access could not be opened or saved in this browser. Try choosing it again.',
+        error && error.message
+          ? `Folder selection failed: ${error.message}`
+          : 'Folder access could not be opened. Try choosing it again.',
         'error',
         6500
       );
@@ -632,7 +748,7 @@
   }
 
   async function folderButtonClick(event) {
-    // Keep the original webkitdirectory fallback in browsers without this API.
+    // Unsupported browsers retain the player's original webkitdirectory picker.
     if (!supportsSavedFolders()) {
       markFolderButton();
       return;
@@ -643,76 +759,35 @@
     event.stopImmediatePropagation();
 
     if (restoring) {
-      notice('Checking your saved media folder…', 'info');
+      notice('Restoring your saved media folders…', 'info');
       return;
     }
 
     if (busy) {
-      notice('Your media folder is still loading.', 'info');
+      notice('Your media library is still loading.', 'info');
       return;
     }
 
-    // After a denied/expired permission, the next deliberate tap opens a fresh picker.
-    if (!savedDirectory || needsNewFolder) {
-      void chooseNewDirectory();
-      return;
-    }
-
-    try {
-      // This permission request is initiated directly by the folder-button gesture.
-      const permissionPromise =
-        typeof savedDirectory.requestPermission === 'function'
-          ? savedDirectory.requestPermission({ mode: 'read' })
-          : typeof savedDirectory.queryPermission === 'function'
-            ? savedDirectory.queryPermission({ mode: 'read' })
-            : Promise.resolve('prompt');
-
-      const permission = await permissionPromise;
-
-      if (permission === 'granted') {
-        await loadDirectory(savedDirectory, false);
-        return;
-      }
-
-      needsNewFolder = true;
-
-      notice(
-        'Folder access was not granted. Tap the folder button again to choose a different folder.',
-        'info',
-        6500
-      );
-    } catch (error) {
-      if (error && error.name === 'AbortError') return;
-
-      console.warn(
-        'Play Media could not reconnect the saved folder:',
-        error
-      );
-
-      needsNewFolder = true;
-
-      notice(
-        'The remembered folder is unavailable. Tap the folder button again to choose another folder.',
-        'info',
-        6500
-      );
-    }
+    // Every tap opens the picker and ADDS the selected folder to the collection.
+    void chooseAndAddDirectory();
   }
 
   document.addEventListener('click', event => {
     const target = event.target;
+    const element = target && target.nodeType === 1
+      ? target
+      : target && target.parentElement;
 
-    const button =
-      target && typeof target.closest === 'function'
-        ? target.closest('[data-act="folder"]')
-        : null;
+    const button = element && typeof element.closest === 'function'
+      ? element.closest('[data-act="folder"]')
+      : null;
 
     if (button) {
       void folderButtonClick(event);
     }
   }, true);
 
-  async function restoreSavedFolder() {
+  async function restoreSavedFolders() {
     markFolderButton();
 
     if (!supportsSavedFolders()) {
@@ -721,45 +796,66 @@
     }
 
     try {
-      savedDirectory = await getSavedDirectory();
+      savedDirectories = await getSavedDirectories();
 
-      if (!savedDirectory) {
+      if (!savedDirectories.length) {
         notice(
-          'Use the folder button to choose a media folder. Play Media can remember that folder for next time.',
+          'Choose a media folder with the folder button. You can add more folders any time.',
           'info',
           6000
         );
-
         return;
       }
 
-      const permission =
-        typeof savedDirectory.queryPermission === 'function'
-          ? await savedDirectory.queryPermission({ mode: 'read' })
-          : 'prompt';
+      const records = getFolderRecords(savedDirectories);
+      const accessible = [];
+      let permissionNeeded = 0;
 
-      if (permission === 'granted') {
-        await loadDirectory(savedDirectory, true);
-      } else {
+      for (const record of records) {
+        try {
+          const permission =
+            typeof record.handle.queryPermission === 'function'
+              ? await record.handle.queryPermission({ mode: 'read' })
+              : 'prompt';
+
+          if (permission === 'granted') {
+            accessible.push(record);
+          } else {
+            permissionNeeded++;
+          }
+        } catch (error) {
+          permissionNeeded++;
+          console.warn(
+            'Play Media could not check saved folder permission:',
+            record.label,
+            error
+          );
+        }
+      }
+
+      if (accessible.length) {
+        await loadDirectories(accessible, true, false);
+      }
+
+      if (permissionNeeded) {
         notice(
-          `Saved folder “${savedDirectory.name}” needs access. Tap the folder button to reconnect or choose another folder.`,
+          `${formatNumber(accessible.length)} folder${accessible.length === 1 ? '' : 's'} restored. ${formatNumber(permissionNeeded)} saved folder${permissionNeeded === 1 ? '' : 's'} need access again; tap the folder button and select them again.`,
+          'info',
+          8000
+        );
+      } else if (!accessible.length) {
+        notice(
+          'Your saved folders are ready to reconnect. Tap the folder button and select a folder again.',
           'info',
           6500
         );
       }
     } catch (error) {
-      console.warn(
-        'Play Media could not restore the saved folder:',
-        error
-      );
-
-      savedDirectory = null;
-      needsNewFolder = true;
-
+      console.warn('Play Media could not restore saved folders:', error);
       notice(
-        'Saved folder access is unavailable. Tap the folder button to choose a folder again.',
+        'Saved folder information could not be read. You can choose folders again with the folder button.',
         'error',
-        6000
+        6500
       );
     } finally {
       restoring = false;
@@ -776,23 +872,16 @@
   ) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js').catch(error => {
-        console.warn(
-          'Play Media offline setup failed:',
-          error
-        );
+        console.warn('Play Media offline setup failed:', error);
       });
     }, { once: true });
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener(
-      'DOMContentLoaded',
-      () => {
-        void restoreSavedFolder();
-      },
-      { once: true }
-    );
+    document.addEventListener('DOMContentLoaded', () => {
+      void restoreSavedFolders();
+    }, { once: true });
   } else {
-    void restoreSavedFolder();
+    void restoreSavedFolders();
   }
 })();
