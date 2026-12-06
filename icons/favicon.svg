@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Play Media</title>
+  <desc id="desc">A minimal play symbol inside a rounded media frame.</desc>
+  <rect width="512" height="512" rx="112" fill="#101216"/>
+  <rect x="93" y="91" width="326" height="326" rx="76" fill="none" stroke="#F5F6F7" stroke-width="22"/>
+  <path d="M218 171c-10-7-23 0-23 12v146c0 12 13 19 23 12l112-73c9-6 9-19 0-25z" fill="#B8F27A"/>
+  <path d="M151 377h210" fill="none" stroke="#F5F6F7" stroke-width="17" stroke-linecap="round" opacity=".78"/>
+</svg>
