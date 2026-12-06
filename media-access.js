@@ -1,6 +1,7 @@
-/* Play Media: multi-folder access + automatic restore + service-worker registration.
-   Each folder is explicitly selected by the user. Saved directory handles are
-   stored in IndexedDB. This does not grant whole-device Android media access. */
+/* Play Media: multi-folder access + one-tap restore + service-worker registration.
+Each folder is explicitly selected by the user. Saved directory handles are
+stored in IndexedDB. Browsers reset folder permissions between PWA sessions,
+so a single user tap is used to re-authorize all saved handles at once. */
 (() => {
   'use strict';
 
@@ -18,6 +19,7 @@
   const FILE_PROGRESS_INTERVAL = 50;
 
   let savedDirectories = [];
+  let pendingRecords = []; // Holds saved folders waiting for user-gesture permission
   let busy = false;
   let restoring = true;
 
@@ -33,13 +35,11 @@
     return Number(value || 0).toLocaleString();
   }
 
-  function notice(message, type = 'info', timeout = 4200) {
+  function ensureNoticeNode() {
     let node = document.getElementById('playMediaNotice');
-
     if (!node) {
       node = document.createElement('div');
       node.id = 'playMediaNotice';
-
       Object.assign(node.style, {
         position: 'fixed',
         left: '50%',
@@ -58,25 +58,89 @@
         textAlign: 'center',
         opacity: '0',
         transition: 'opacity .18s ease',
-        pointerEvents: 'none'
+        pointerEvents: 'none',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: '10px'
       });
-
       (document.body || document.documentElement).appendChild(node);
     }
+    return node;
+  }
 
+  function notice(message, type = 'info', timeout = 4200) {
+    const node = ensureNoticeNode();
+    node.innerHTML = ''; // Clear any previous action buttons
     node.textContent = message;
-    node.style.background = type === 'error'
-      ? '#f3dddd'
-      : type === 'success'
-        ? '#dff1e5'
-        : '#f4f5f6';
+    node.style.pointerEvents = 'none';
+    node.style.background = type === 'error' ? '#f3dddd' : type === 'success' ? '#dff1e5' : '#f4f5f6';
     node.style.color = '#111318';
     node.style.opacity = '1';
 
     clearTimeout(node._hideTimer);
-    node._hideTimer = setTimeout(() => {
+    if (timeout > 0) {
+      node._hideTimer = setTimeout(() => {
+        node.style.opacity = '0';
+      }, timeout);
+    }
+  }
+
+  // Displays a persistent, clickable toast to re-authorize saved folders in one tap
+  function showReconnectPrompt(count) {
+    const node = ensureNoticeNode();
+    clearTimeout(node._hideTimer);
+
+    node.innerHTML = '';
+    node.style.background = '#1e293b';
+    node.style.color = '#ffffff';
+    node.style.pointerEvents = 'auto';
+    node.style.padding = '8px 10px 8px 16px';
+
+    const label = document.createElement('span');
+    label.textContent = `${formatNumber(count)} saved folder${count === 1 ? '' : 's'} ready`;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Restore Access';
+    Object.assign(btn.style, {
+      background: '#38bdf8',
+      color: '#0f172a',
+      border: 'none',
+      borderRadius: '999px',
+      padding: '6px 12px',
+      font: '700 12px/1.2 system-ui,sans-serif',
+      cursor: 'pointer',
+      whiteSpace: 'nowrap'
+    });
+
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      void reconnectPendingFolders();
+    };
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.textContent = '✕';
+    closeBtn.ariaLabel = 'Dismiss';
+    Object.assign(closeBtn.style, {
+      background: 'transparent',
+      color: '#94a3b8',
+      border: 'none',
+      padding: '4px 6px',
+      font: '600 12px/1 system-ui,sans-serif',
+      cursor: 'pointer'
+    });
+    closeBtn.onclick = (e) => {
+      e.stopPropagation();
       node.style.opacity = '0';
-    }, timeout);
+      node.style.pointerEvents = 'none';
+    };
+
+    node.appendChild(label);
+    node.appendChild(btn);
+    node.appendChild(closeBtn);
+    node.style.opacity = '1';
   }
 
   function openDb() {
@@ -87,7 +151,6 @@
       }
 
       let request;
-
       try {
         request = indexedDB.open(DB_NAME, DB_VERSION);
       } catch (error) {
@@ -131,7 +194,9 @@
         request = createRequest(transaction.objectStore(STORE_NAME));
 
         if (request) {
-          request.onsuccess = () => { result = request.result; };
+          request.onsuccess = () => {
+            result = request.result;
+          };
           request.onerror = () => finish(
             reject,
             request.error || new Error('Local folder storage request failed')
@@ -179,12 +244,10 @@
           multi: multiRequest.result,
           legacy: legacyRequest.result
         });
-
         transaction.onerror = () => finish(
           reject,
           transaction.error || new Error('Could not read saved media folders')
         );
-
         transaction.onabort = () => finish(
           reject,
           transaction.error || new Error('Reading saved media folders was cancelled')
@@ -231,13 +294,11 @@
       candidates.push(stored.multi);
     }
 
-    // Import the old single-folder handle without losing the user's existing selection.
     if (isDirectoryHandle(stored.legacy)) {
       candidates.push(stored.legacy);
     }
 
     const unique = [];
-
     for (const candidate of candidates) {
       if (!isDirectoryHandle(candidate)) continue;
 
@@ -252,7 +313,6 @@
       if (!duplicate) unique.push(candidate);
     }
 
-    // Migrate a legacy single-folder installation to the multi-folder key.
     if (unique.length && !Array.isArray(stored.multi)) {
       try {
         await saveDirectories(unique);
@@ -271,7 +331,6 @@
       const baseName = handle.name || 'Media folder';
       const count = (nameCounts.get(baseName) || 0) + 1;
       nameCounts.set(baseName, count);
-
       return {
         handle,
         label: count === 1 ? baseName : `${baseName} (${count})`
@@ -284,11 +343,9 @@
     if (!button) return;
 
     const supported = supportsSavedFolders();
-
     button.title = supported
       ? 'Add another media folder to your Play Media library'
       : 'Choose a media folder';
-
     button.setAttribute(
       'aria-label',
       supported ? 'Add another media folder' : 'Choose media folder'
@@ -301,7 +358,6 @@
     waiting.forEach(wake => wake());
   }
 
-  // Recursively collect entries using a shared queue and a bounded worker pool.
   async function collectFileEntries(rootDirectory, rootLabel, onProgress) {
     const directoryQueue = [{ directory: rootDirectory, path: '' }];
     const fileEntries = [];
@@ -328,10 +384,7 @@
                 : entry.name;
 
               if (entry.kind === 'directory') {
-                directoryQueue.push({
-                  directory: entry,
-                  path: innerPath
-                });
+                directoryQueue.push({ directory: entry, path: innerPath });
                 wakeWorkers(waitingWorkers);
               } else if (entry.kind === 'file' && MEDIA_EXT.test(entry.name)) {
                 fileEntries.push({
@@ -342,7 +395,6 @@
             }
 
             scannedDirectories++;
-
             if (
               onProgress &&
               scannedDirectories % SCAN_PROGRESS_INTERVAL === 0
@@ -393,11 +445,7 @@
       )
     );
 
-    return {
-      fileEntries,
-      skippedDirectories,
-      scannedDirectories
-    };
+    return { fileEntries, skippedDirectories, scannedDirectories };
   }
 
   function attachRelativePath(file, relativePath) {
@@ -413,7 +461,6 @@
     return file;
   }
 
-  // Resolve File objects concurrently without changing their sorted order.
   async function materializeFiles(fileEntries, onProgress) {
     const files = new Array(fileEntries.length);
     let nextFile = 0;
@@ -426,7 +473,6 @@
         if (index >= fileEntries.length) return;
 
         const item = fileEntries[index];
-
         try {
           const file = await item.entry.getFile();
           files[index] = attachRelativePath(file, item.relativePath);
@@ -440,7 +486,6 @@
         }
 
         completed++;
-
         if (
           onProgress &&
           (
@@ -484,7 +529,6 @@
     }
 
     const transfer = new DataTransfer();
-
     for (const file of files) {
       try {
         transfer.items.add(file);
@@ -496,18 +540,14 @@
     }
 
     input.files = transfer.files;
-
     if (automatic) {
       input.dataset.pmAutoRestore = '1';
     } else {
       delete input.dataset.pmAutoRestore;
     }
-
     input.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
-  // On startup, all permitted folders are imported together. When a new folder
-  // is selected later, only that folder is imported; the player appends its items.
   async function loadDirectories(records, automatic = false, strict = false) {
     if (busy) {
       notice('Your media library is already loading.', 'info');
@@ -528,7 +568,6 @@
 
       for (const record of records) {
         const { handle, label } = record;
-
         notice(`Scanning “${label}”…`, 'info', 30000);
 
         try {
@@ -572,7 +611,6 @@
           'info',
           6000
         );
-
         return {
           loadedFiles: 0,
           scannedFolders,
@@ -601,7 +639,6 @@
           'error',
           6500
         );
-
         return {
           loadedFiles: 0,
           scannedFolders,
@@ -613,18 +650,13 @@
 
       sendFilesToExistingPlayer(result.files, automatic);
 
-      let message =
-        `${formatNumber(result.files.length)} files imported from ${formatNumber(scannedFolders)} folder${scannedFolders === 1 ? '' : 's'}.`;
-
-      const skipped =
-        result.skippedFiles + skippedDirectories + skippedFolders;
-
+      let message = `${formatNumber(result.files.length)} files imported from ${formatNumber(scannedFolders)} folder${scannedFolders === 1 ? '' : 's'}.`;
+      const skipped = result.skippedFiles + skippedDirectories + skippedFolders;
       if (skipped) {
         message += ` ${formatNumber(skipped)} item${skipped === 1 ? '' : 's'} skipped.`;
       }
 
       notice(message, 'success', 5200);
-
       return {
         loadedFiles: result.files.length,
         scannedFolders,
@@ -634,7 +666,6 @@
       };
     } catch (error) {
       console.error('Play Media folder import failed:', error);
-
       notice(
         error && error.message
           ? `Could not load the folder: ${error.message}`
@@ -642,15 +673,57 @@
         'error',
         6500
       );
-
       return { loadedFiles: 0, error };
     } finally {
       busy = false;
     }
   }
 
+  // Re-authorizes existing IndexedDB directory handles using a single user click
+  async function reconnectPendingFolders() {
+    if (busy || !pendingRecords.length) return;
+
+    const toRestore = [...pendingRecords];
+    const granted = [];
+    const stillDenied = [];
+
+    for (const record of toRestore) {
+      try {
+        let perm = typeof record.handle.queryPermission === 'function'
+          ? await record.handle.queryPermission({ mode: 'read' })
+          : 'prompt';
+
+        if (perm !== 'granted' && typeof record.handle.requestPermission === 'function') {
+          perm = await record.handle.requestPermission({ mode: 'read' });
+        }
+
+        if (perm === 'granted') {
+          granted.push(record);
+        } else {
+          stillDenied.push(record);
+        }
+      } catch (error) {
+        stillDenied.push(record);
+        console.warn('Permission request failed for folder:', record.label, error);
+      }
+    }
+
+    pendingRecords = stillDenied;
+
+    if (granted.length) {
+      await loadDirectories(granted, true, false);
+    }
+
+    if (pendingRecords.length) {
+      notice(
+        `${formatNumber(pendingRecords.length)} folder${pendingRecords.length === 1 ? '' : 's'} still denied access. Tap the folder button to re-select them.`,
+        'error',
+        6000
+      );
+    }
+  }
+
   async function chooseAndAddDirectory() {
-    // Invoke the picker synchronously from the user's click gesture.
     let pickerPromise;
 
     try {
@@ -660,7 +733,6 @@
       });
     } catch (error) {
       if (error && error.name === 'AbortError') return;
-
       console.error('Play Media folder picker failed:', error);
       notice('The folder picker could not be opened. Try again.', 'error');
       return;
@@ -668,11 +740,9 @@
 
     try {
       const handle = await pickerPromise;
-
-      const permission =
-        typeof handle.queryPermission === 'function'
-          ? await handle.queryPermission({ mode: 'read' })
-          : 'granted';
+      const permission = typeof handle.queryPermission === 'function'
+        ? await handle.queryPermission({ mode: 'read' })
+        : 'granted';
 
       if (permission !== 'granted') {
         notice(
@@ -683,7 +753,6 @@
         return;
       }
 
-      // Replace an existing entry if this is the same directory; otherwise append it.
       const nextDirectories = [...savedDirectories];
       let existingIndex = -1;
 
@@ -700,8 +769,16 @@
         nextDirectories.push(handle);
       }
 
-      // Update memory first so this selection remains usable even if IndexedDB fails.
       savedDirectories = nextDirectories;
+
+      // Remove from pendingRecords if it was waiting to be restored
+      const remainingPending = [];
+      for (const pending of pendingRecords) {
+        if (!(await sameDirectory(handle, pending.handle))) {
+          remainingPending.push(pending);
+        }
+      }
+      pendingRecords = remainingPending;
 
       let remembered = true;
       try {
@@ -735,7 +812,6 @@
       }
     } catch (error) {
       if (error && error.name === 'AbortError') return;
-
       console.error('Play Media folder selection failed:', error);
       notice(
         error && error.message
@@ -748,7 +824,6 @@
   }
 
   async function folderButtonClick(event) {
-    // Unsupported browsers retain the player's original webkitdirectory picker.
     if (!supportsSavedFolders()) {
       markFolderButton();
       return;
@@ -759,7 +834,7 @@
     event.stopImmediatePropagation();
 
     if (restoring) {
-      notice('Restoring your saved media folders…', 'info');
+      notice('Checking your saved media folders…', 'info');
       return;
     }
 
@@ -768,7 +843,12 @@
       return;
     }
 
-    // Every tap opens the picker and ADDS the selected folder to the collection.
+    // If saved folders are waiting for permission, restore them immediately on click!
+    if (pendingRecords.length > 0) {
+      await reconnectPendingFolders();
+      return;
+    }
+
     void chooseAndAddDirectory();
   }
 
@@ -809,22 +889,21 @@
 
       const records = getFolderRecords(savedDirectories);
       const accessible = [];
-      let permissionNeeded = 0;
+      const needsPrompt = [];
 
       for (const record of records) {
         try {
-          const permission =
-            typeof record.handle.queryPermission === 'function'
-              ? await record.handle.queryPermission({ mode: 'read' })
-              : 'prompt';
+          const permission = typeof record.handle.queryPermission === 'function'
+            ? await record.handle.queryPermission({ mode: 'read' })
+            : 'prompt';
 
           if (permission === 'granted') {
             accessible.push(record);
           } else {
-            permissionNeeded++;
+            needsPrompt.push(record);
           }
         } catch (error) {
-          permissionNeeded++;
+          needsPrompt.push(record);
           console.warn(
             'Play Media could not check saved folder permission:',
             record.label,
@@ -833,22 +912,14 @@
         }
       }
 
+      pendingRecords = needsPrompt;
+
       if (accessible.length) {
         await loadDirectories(accessible, true, false);
       }
 
-      if (permissionNeeded) {
-        notice(
-          `${formatNumber(accessible.length)} folder${accessible.length === 1 ? '' : 's'} restored. ${formatNumber(permissionNeeded)} saved folder${permissionNeeded === 1 ? '' : 's'} need access again; tap the folder button and select them again.`,
-          'info',
-          8000
-        );
-      } else if (!accessible.length) {
-        notice(
-          'Your saved folders are ready to reconnect. Tap the folder button and select a folder again.',
-          'info',
-          6500
-        );
+      if (pendingRecords.length) {
+        showReconnectPrompt(pendingRecords.length);
       }
     } catch (error) {
       console.warn('Play Media could not restore saved folders:', error);
