@@ -1,6 +1,12 @@
-/* Play Media service worker: offline app shell only; personal media is never uploaded/cached. */
+
+/* Play Media Service Worker
+   Offline app shell only.
+   Personal media files are never cached or uploaded. */
+
 const CACHE_PREFIX = 'play-media-shell-';
-const CACHE_NAME = CACHE_PREFIX + 'v1';
+const CACHE_VERSION = 'v2'; // Increment when deploying updated app files.
+const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
+
 const SHELL_FILES = [
   './',
   './index.html',
@@ -14,54 +20,93 @@ const SHELL_FILES = [
   './icons/icon-maskable-512.png',
   './logo.svg'
 ];
-const shellUrls = SHELL_FILES.map(path => new URL(path, self.registration.scope).href);
 
+const SHELL_URLS = SHELL_FILES.map(
+  path => new URL(path, self.registration.scope).href
+);
+
+/* INSTALL */
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    await cache.addAll(shellUrls);
-    await self.skipWaiting();
+
+    try {
+      await cache.addAll(SHELL_URLS);
+      await self.skipWaiting();
+    } catch (error) {
+      await caches.delete(CACHE_NAME);
+      console.error('Play Media: shell installation failed:', error);
+      throw error;
+    }
   })());
 });
 
+/* ACTIVATE */
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME).map(key => caches.delete(key)));
+
+    await Promise.all(
+      keys
+        .filter(key =>
+          key.startsWith(CACHE_PREFIX) &&
+          key !== CACHE_NAME
+        )
+        .map(key => caches.delete(key))
+    );
+
     await self.clients.claim();
   })());
 });
 
+/* FETCH */
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
 
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+
+  // Never intercept requests to other origins.
+  if (url.origin !== self.location.origin) return;
+
+  // Navigation: network first, cached app shell as offline fallback.
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
       try {
-        const fresh = await fetch(request);
-        const cache = await caches.open(CACHE_NAME);
-        cache.put(request, fresh.clone()).catch(() => {});
-        return fresh;
+        return await fetch(request);
       } catch (_) {
         const cached = await caches.match(request);
+
         if (cached) return cached;
-        return (await caches.match(new URL('./index.html', self.registration.scope).href)) || Response.error();
+
+        const fallback = await caches.match(
+          new URL('./index.html', self.registration.scope).href
+        );
+
+        return fallback || Response.error();
       }
     })());
+
     return;
   }
 
-  const url = new URL(request.url);
-  if (shellUrls.includes(url.href)) {
+  // Only cache the explicitly listed application shell files.
+  if (SHELL_URLS.includes(url.href)) {
     event.respondWith((async () => {
-      const cached = await caches.match(request);
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(request);
+
       if (cached) return cached;
+
       try {
-        const fresh = await fetch(request);
-        const cache = await caches.open(CACHE_NAME);
-        cache.put(request, fresh.clone()).catch(() => {});
-        return fresh;
+        const response = await fetch(request);
+
+        if (response.ok) {
+          await cache.put(request, response.clone());
+        }
+
+        return response;
       } catch (_) {
         return Response.error();
       }
