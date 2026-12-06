@@ -4,7 +4,7 @@
    Personal media files are never cached or uploaded. */
 
 const CACHE_PREFIX = 'play-media-shell-';
-const CACHE_VERSION = 'v2.1'; // Increment when deploying updated app files.
+const CACHE_VERSION = 'v2.1.1'; // Increment when deploying updated app files.
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
 
 const SHELL_FILES = [
