@@ -25,6 +25,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@500;600&display=swap" rel="stylesheet">
+
+<link href="https://fonts.googleapis.com/css2?family=Ubuntu:ital,wght@0,300;0,400;0,500;0,700;1,300;1,400;1,500;1,700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&display=swap" rel="stylesheet">
+
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js" defer onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jsmediatags@3.9.5/dist/jsmediatags.min.js';document.head.appendChild(s)"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
@@ -47,7 +52,7 @@ kbd{font-size:11px;padding:2px 6px;border-radius:6px;border:1px solid var(--line
 .app.closed .lib{margin-left:-320px}
 .scrim{display:none}
 .lhead{display:flex;align-items:center;justify-content:space-between;padding:18px 12px 10px 18px}
-.brand{font-weight:800;letter-spacing:.3em;font-size:13px}
+.brand{font-weight:800;font-family: "Ubuntu", sans-serif;font-size:20px;letter-spacing: 1px;}
 .lbtns{display:flex;gap:2px}
 .lb{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--mut);transition:background .2s,color .2s,transform .15s var(--ease)}
 .lb:hover{background:var(--s2);color:var(--fg)}
@@ -85,20 +90,36 @@ kbd{font-size:11px;padding:2px 6px;border-radius:6px;border:1px solid var(--line
 .ttl2{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sub2{font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 .tx{min-width:0}
-.end{display:flex;align-items:center;justify-content:flex-end;gap:2px;min-width:44px}
+.end{display:flex;align-items:center;justify-content:flex-end;gap:2px;flex-direction: column;}
 .dur{font-size:11px;color:var(--dim)}
 .fi{display:flex;color:var(--fg)}
-.fi svg{width:13px;height:13px;fill:currentColor}
-.acts{display:none;gap:2px}
-.itm:hover .acts,.itm:focus-within .acts{display:flex}
-.itm:hover .dur,.itm:hover .fi{display:none}
+.fi svg{width:18px;height:18px;fill:currentColor}
+/* Default: duration and favourite indicator remain visible */
+.acts{
+  display:none;
+  gap:2px;
+}
+
+/* Hover or keyboard focus: reveal action buttons */
+.itm:hover .acts,
+.itm:focus-within .acts{
+  display:flex;
+}
+
+/* Hide duration and favourite indicator while actions are visible */
+.itm:hover .dur,
+.itm:hover .fi,
+.itm:focus-within .dur,
+.itm:focus-within .fi{
+  display:none;
+}
 .mini{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:var(--mut);transition:background .15s,color .15s,transform .12s}
 .mini:hover{background:var(--s2);color:var(--fg)}
 .mini:active{transform:scale(.88)}
 .mini svg{width:15px;height:15px}
 .mini.on{color:var(--fg)}
 .mini.on svg{fill:currentColor}
-@media(hover:none){.acts{display:flex}.dur,.fi{display:none}.end{min-width:76px}}
+
 .nil{text-align:center;padding:52px 22px;color:var(--dim);font-size:12.5px;line-height:1.6}
 .nil b{display:block;color:var(--fg);font-size:14px;margin-bottom:4px}
 .lfoot{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 12px 18px;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}
@@ -184,10 +205,11 @@ kbd{font-size:11px;padding:2px 6px;border-radius:6px;border:1px solid var(--line
 .prog{width:var(--p);background:#fff}
 .knob{position:absolute;top:50%;left:var(--p);width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px rgba(255,255,255,.14);transform:scale(0);transition:transform .2s var(--ease);pointer-events:none}
 .seek:hover .knob,.seek.drag .knob{transform:scale(1)}
-.tip{position:absolute;bottom:20px;left:var(--hx);transform:translateX(-50%);padding:4px 8px;border-radius:8px;background:rgba(0,0,0,.8);font-size:11px;opacity:0;pointer-events:none;transition:opacity .15s}
+.tip{position:absolute;bottom:20px;left:var(--hx);transform:translateX(-50%);padding:4px 8px;border-radius:8px;background:white;color:black;font-size:11px;opacity:0;pointer-events:none;transition:opacity .15s}
 .seek:hover .tip,.seek.drag .tip{opacity:1}
 .ctrl{display:flex;align-items:center;justify-content:space-between;gap:8px 10px;flex-wrap:wrap;margin-top:10px}
 .grp{display:flex;align-items:center;gap:2px;padding:4px;border-radius:999px;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.grp.mid{padding:4px 10px;}
 .vol{display:flex;align-items:center;gap:2px;padding-right:8px}
 .vol input{width:80px;accent-color:#fff}
 .novol .vol input{display:none}
@@ -197,7 +219,7 @@ kbd{font-size:11px;padding:2px 6px;border-radius:6px;border:1px solid var(--line
 .ib.on{background:#f2f2f2;color:#0a0a0a}
 .ib.play{width:52px;height:52px;background:#f2f2f2;color:#0a0a0a}
 .ib.play:hover{background:#dcdcdc;color:#0a0a0a}
-.ib.play svg{fill:currentColor;stroke-width:0}
+.ib.play svg{fill:currentColor;stroke-width:0; width:26px;height:26px;}
 .txt{height:40px;padding:0 12px;border-radius:999px;font-size:12px;font-weight:600;color:#e8e8e8;transition:background .2s,color .2s,transform .12s}
 .txt:hover{background:rgba(255,255,255,.12);color:#fff}
 .txt:active{transform:scale(.94)}
@@ -618,17 +640,43 @@ function removeItem(id){
   URL.revokeObjectURL(it.url);if(it.art)URL.revokeObjectURL(it.art);if(it.sub)URL.revokeObjectURL(it.sub);
   renderList();
 }
-function clearAll(){
-  if(!S.items.length)return;
+
+async function clearAll(){
   if(Date.now()>S.clearArm){
     S.clearArm=Date.now()+3000;
     $('#bClear').textContent='Tap again to clear';
-    setTimeout(()=>{if(Date.now()>=S.clearArm)$('#bClear').textContent='Clear'},3100);
+    setTimeout(()=>{
+      if(Date.now()>=S.clearArm)$('#bClear').textContent='Clear';
+    },3100);
     return;
   }
-  S.items.forEach(i=>{URL.revokeObjectURL(i.url);if(i.art)URL.revokeObjectURL(i.art);if(i.sub)URL.revokeObjectURL(i.sub)});
-  S.items=[];S.hist=[];S.played=new Set();probeQ.length=0;recent=[];store.s('frame.recent',[]);
-  reset();$('#bClear').textContent='Clear';S.clearArm=0;renderList();toast('Queue cleared');
+
+  try {
+    await window.playMediaForgetSavedFolders();
+  } catch(error) {
+    console.error('Could not forget saved folders:', error);
+    toast('Could not forget saved folders. Try again');
+    return;
+  }
+
+  S.items.forEach(i=>{
+    URL.revokeObjectURL(i.url);
+    if(i.art)URL.revokeObjectURL(i.art);
+    if(i.sub)URL.revokeObjectURL(i.sub);
+  });
+
+  S.items=[];
+  S.hist=[];
+  S.played=new Set();
+  probeQ.length=0;
+  recent=[];
+  store.s('frame.recent',[]);
+
+  reset();
+  $('#bClear').textContent='Clear';
+  S.clearArm=0;
+  renderList();
+  toast('Library cleared. Saved folders forgotten');
 }
 
 /* ---------- Loading & metadata ---------- */
