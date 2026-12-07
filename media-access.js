@@ -387,10 +387,12 @@ so a single user tap is used to re-authorize all saved handles at once. */
                 directoryQueue.push({ directory: entry, path: innerPath });
                 wakeWorkers(waitingWorkers);
               } else if (entry.kind === 'file' && MEDIA_EXT.test(entry.name)) {
-                fileEntries.push({
-                  entry,
-                  relativePath: `${rootLabel}/${innerPath}`
-                });
+fileEntries.push({
+  entry,
+  parentDirectory: task.directory,
+  fileName: entry.name,
+  relativePath: `${rootLabel}/${innerPath}`
+});
               }
             }
 
@@ -461,6 +463,20 @@ so a single user tap is used to re-authorize all saved handles at once. */
     return file;
   }
 
+async function getFileWithRetry(item) {
+  try {
+    return await item.entry.getFile();
+  } catch (error) {
+    if (error.name !== 'NotFoundError') throw error;
+
+    const freshHandle = await item.parentDirectory.getFileHandle(
+      item.fileName
+    );
+
+    return await freshHandle.getFile();
+  }
+}
+
   async function materializeFiles(fileEntries, onProgress) {
     const files = new Array(fileEntries.length);
     let nextFile = 0;
@@ -474,7 +490,7 @@ so a single user tap is used to re-authorize all saved handles at once. */
 
         const item = fileEntries[index];
         try {
-          const file = await item.entry.getFile();
+          const file = await getFileWithRetry(item);
           files[index] = attachRelativePath(file, item.relativePath);
         } catch (error) {
           skippedFiles++;
@@ -932,6 +948,25 @@ so a single user tap is used to re-authorize all saved handles at once. */
       restoring = false;
     }
   }
+
+
+  // Permanently forget all saved folders so they won't reload next time.
+  window.playMediaForgetSavedFolders = async function () {
+    await runStoreOperation('readwrite', store => {
+      store.delete(MULTI_HANDLE_KEY);
+      return store.delete(LEGACY_HANDLE_KEY);
+    });
+
+    savedDirectories = [];
+    pendingRecords = [];
+
+    const node = document.getElementById('playMediaNotice');
+    if (node) {
+      node.style.opacity = '0';
+      node.style.pointerEvents = 'none';
+    }
+  };
+
 
   // Service-worker registration for the PWA.
   if (
