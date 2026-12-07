@@ -28,6 +28,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+<link href="https://fonts.googleapis.com/css2?family=Ubuntu:ital,wght@0,300;0,400;0,500;0,700;1,300;1,400;1,500;1,700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&display=swap" rel="stylesheet">
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js" defer></script>
 
@@ -80,7 +84,7 @@ html,body{height:100%}
 .noblur{--blur:0px}
 
 body{font-family:var(--sans);background:var(--bg);color:var(--ink);overflow:hidden;-webkit-font-smoothing:antialiased;font-size:14px;line-height:1.4;
-  letter-spacing:-.005em;transition:background .3s}
+  letter-spacing:-.005em;transition:background 0.0s ease-in-out;}
 button,input,select{font:inherit;color:inherit;letter-spacing:inherit}
 button{cursor:pointer;background:none;border:0}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
@@ -92,15 +96,12 @@ kbd{font:500 10.5px/1 var(--mono);padding:3px 6px;border-radius:6px;border:1px s
 /* ---------- App layout ---------- */
 .app{position:relative;display:grid;grid-template-columns:372px minmax(0,1fr);height:100dvh;gap:12px;transition:grid-template-columns .4s var(--ease)}
 .app.side-hidden{grid-template-columns:0 minmax(0,1fr); gap:0px;}
-.side{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;background:var(--s1);border-right:1px solid var(--line);transition:opacity .25s,transform .4s var(--ease)}
+.side{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;background:var(--s1);border-right:1px solid var(--line);transition:opacity .25s,transform .4s var(--ease), background 0.0s ease-in-out}
 .app.side-hidden .side{opacity:0;pointer-events:none;border-width:0}
 .side-in{display:flex;flex-direction:column;min-height:0;height:100%;width:372px}
 .side-head{display:flex;align-items:center;justify-content:space-between;padding:20px 16px 14px 20px}
 .brand{display:flex;align-items:center;gap:12px}
-.logo{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--ink);color:var(--inv)}
-.logo svg.i{width:18px;height:18px;stroke-width:2}
-.brand b{display:block;font-size:15px;font-weight:800;letter-spacing:.32em;margin-right:-.32em}
-.brand small{display:block;margin-top:2px}
+.brand b{display:block;font-size:20px;letter-spacing: 1px;font-family: "Ubuntu", sans-serif;}
 .ib{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;color:var(--ink2);transition:background .15s,color .15s,transform .15s var(--ease)}
 .ib:hover{background:var(--hover);color:var(--ink)}
 .ib:active{background:var(--press);transform:scale(.92)}
@@ -131,7 +132,7 @@ kbd{font:500 10.5px/1 var(--mono);padding:3px 6px;border-radius:6px;border:1px s
 .search input::placeholder{color:var(--ink3)}
 .search input::-webkit-search-cancel-button{display:none}
 .list{flex:1;min-height:0;overflow:auto;padding:4px 10px 12px;scrollbar-width:thin}
-.item{position:relative;display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:12px;padding:7px 8px;border-radius:13px;
+.item{position:relative;display:grid;grid-template-columns: 48px minmax(0, 1fr) max-content;align-items:center;gap:12px;padding:7px 8px;border-radius:13px;
   border:1px solid transparent;cursor:pointer;content-visibility:auto;contain-intrinsic-size:auto 62px;transition:background .15s,border-color .15s,transform .12s}
 .item:hover{background:var(--hover)}
 .item:active{background:var(--press);transform:scale(.992)}
@@ -152,16 +153,78 @@ kbd{font:500 10.5px/1 var(--mono);padding:3px 6px;border-radius:6px;border:1px s
 .meta{min-width:0}
 .ttl{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sub{font-size:11.5px;color:var(--ink3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.end{display:flex;align-items:center;justify-content:flex-end;min-width:44px}
-.dur{font:500 11px var(--mono);color:var(--ink3)}
-.acts{display:none;align-items:center}
-.item:hover .dur,.item:focus-within .dur{display:none}
-.item:hover .acts,.item:focus-within .acts{display:flex}
-.favd{color:var(--ink);margin-right:2px}
-.item .favd svg{fill:currentColor}
-.acts .ib.on{background:none;color:var(--ink)}
-.acts .ib.on svg{fill:currentColor}
-@media(hover:none){.acts{display:flex}.dur{display:none}.end{min-width:72px}}
+
+
+/* ---------- Queue row controls ---------- */
+
+.end {
+    display: flex;
+    align-items: center;
+	flex-direction:column-reverse;
+    justify-content: flex-end;
+    gap: 0px;
+    min-width: 0px;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.dur {
+    display: inline-block;
+    flex-shrink: 0;
+    font: 500 11px var(--mono);
+    color: var(--ink3);
+    white-space: nowrap;
+}
+
+.acts {
+    display: none;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.acts .ib {
+    flex-shrink: 0;
+}
+
+/* Favourite tracks: show the star by default */
+.item.is-fav .acts {
+    display: flex;
+}
+
+/* Keep Remove hidden until hover */
+.item.is-fav .acts [data-ra="rm"] {
+    display: none;
+}
+
+/* Hover or keyboard focus: hide duration and reveal controls */
+.item:hover .dur,
+.item:focus-within .dur {
+    display: none;
+}
+
+.item:hover .acts,
+.item:focus-within .acts {
+    display: flex;
+}
+
+/* Reveal Remove for favourite tracks on hover/focus */
+.item.is-fav:hover .acts [data-ra="rm"],
+.item.is-fav:focus-within .acts [data-ra="rm"] {
+    display: grid;
+}
+
+/* Favourite star appearance */
+.acts .ib.on {
+    background: none;
+    color: var(--ink);
+}
+
+.acts .ib.on svg {
+    fill: currentColor;
+}
+
+
 .list-empty{display:grid;place-items:center;text-align:center;gap:6px;color:var(--ink3);padding:56px 24px;font-size:12.5px;line-height:1.5}
 .list-empty .ring{width:60px;height:60px;border-radius:50%;display:grid;place-items:center;border:1px dashed var(--line2);margin-bottom:8px;color:var(--ink2)}
 .list-empty b{color:var(--ink);font-size:13.5px}
@@ -230,7 +293,7 @@ justify-content:center;transition:bottom .3s var(--ease)}
 .empty .btns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .empty .chips{display:flex;flex-wrap:wrap;gap:16px;justify-content:center;margin-top:34px;color:var(--ink3);font-size:11.5px}
 .empty .chips span{display:flex;align-items:center;gap:7px}
-@media(reduced-motion:reduce){.big-ico::before,.big-ico::after{animation:none}}
+@media (prefers-reduced-motion: reduce) {.big-ico::before,.big-ico::after{animation:none}}
 
 .top{position:absolute;top:0;left:0;right:0;z-index:10;display:flex;align-items:center;gap:8px;padding:14px 14px 44px;
   background:linear-gradient(to bottom,rgba(0,0,0,.7),transparent);transition:opacity .3s,transform .3s var(--ease)}
@@ -271,10 +334,6 @@ justify-content:center;transition:bottom .3s var(--ease)}
 .tip{position:absolute;bottom:30px;left:var(--hx);transform:translateX(-50%);padding:4px 8px;border-radius:7px;background:#fff;color:#000;font:600 11px var(--mono);
   opacity:0;pointer-events:none;transition:opacity .12s}
 .seek:hover .tip,.seek.drag .tip{opacity:1}
-.ctrlrow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin-top:2px}
-.grp{display:flex;align-items:center;gap:2px}
-.grp.right{justify-content:flex-end}
-.grp.mid{gap:6px}
 .dock .ib{color:#cfcfcf}
 .dock .ib:hover{background:rgba(255,255,255,.12);color:#fff}
 .dock .ib:active{background:rgba(255,255,255,.2)}
@@ -283,7 +342,7 @@ justify-content:center;transition:bottom .3s var(--ease)}
 .play{width:54px;height:54px;border-radius:50%;background:#fff !important;color:#000 !important;display:grid;place-items:center;transition:transform .18s var(--ease),box-shadow .2s;box-shadow:0 6px 24px rgba(255,255,255,.12)}
 .play:hover{transform:scale(1.07);box-shadow:0 8px 34px rgba(255,255,255,.22)}
 .play:active{transform:scale(.93)}
-.play svg.i{width:22px;height:22px}
+.play svg.i{width:26px;height:26px; stroke-width: 0;}
 .pill{height:32px;padding:0 10px;border-radius:9px;font:600 11.5px var(--mono);color:#cfcfcf;transition:background .15s,color .15s,transform .15s}
 .pill:hover{background:rgba(255,255,255,.12);color:#fff}
 .pill:active{transform:scale(.95)}
@@ -399,11 +458,6 @@ input[type=range]::-moz-range-track{background:transparent}
   .hide-sm{display:none !important}
   .dock{width:calc(100% - 16px);bottom:max(8px,env(safe-area-inset-bottom));padding:6px 10px 8px;border-radius:20px}
   .top{padding:max(10px,env(safe-area-inset-top)) 10px 40px}
-  .ctrlrow{grid-template-columns:1fr auto 1fr}
-  .grp.left{display:none}
-  .grp.right{grid-column:3}
-  .grp.mid{grid-column:2}
-  .grp.right .volwrap{display:none}
   .volwrap input{display:none}
   .stage:not(.idle) .subs{bottom:142px}
   .audio-card{padding:70px 20px 190px;gap:24px}
@@ -414,10 +468,27 @@ input[type=range]::-moz-range-track{background:transparent}
   .r{flex-wrap:wrap}
   .modal.wide{max-height:92dvh}
 }
-@media(max-width:480px){.grp.mid{gap:0}.play{width:50px;height:50px}.t{min-width:38px}.empty .chips{display:none}}
+@media(max-width:480px){.play{width:50px;height:50px}.t{min-width:38px}.empty .chips{display:none}}
 @media(max-height:520px) and (orientation:landscape){.audio-card{flex-direction:row;gap:24px;padding:56px 24px 110px;text-align:left}.cover{width:min(180px,40vh)}}
 *::-webkit-scrollbar{width:8px;height:8px}*::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--ink) 18%,transparent);border-radius:9px;border:2px solid transparent;background-clip:content-box}
 *::-webkit-scrollbar-thumb:hover{background-color:color-mix(in srgb,var(--ink) 32%,transparent)}*::-webkit-scrollbar-track{background:transparent}
+
+
+.ctrlrow{grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin-top:2px;     display: grid;}
+.grp{display:flex;align-items:center;gap:2px}
+.grp.right{justify-content:flex-end}
+.grp.mid{gap:6px}
+
+
+@media(max-width:700px){
+  .ctrlrow{grid-template-columns:1fr auto 1fr;}
+  .grp.left{display:none}
+  .grp.right{grid-column:3}
+  .grp.mid{grid-column:2}
+  .grp.right .volwrap{display:none}
+}
+
+@media(max-width:480px){.grp.mid{gap:0}
 </style>
 </head>
 
@@ -427,9 +498,7 @@ input[type=range]::-moz-range-track{background:transparent}
   <!-- ============ LIBRARY ============ -->
   <aside class="side" id="side"><div class="side-in">
     <div class="side-head">
-      <div class="brand">
-        <div class="logo"><svg class="i" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M9 9l6 3-6 3z" fill="currentColor"/></svg></div>
-        <div><b>Play Media</b><small class="cap">Media Player</small></div>
+      <div class="brand"><div><b>Play Media</b></div>
       </div>
       <div style="display:flex;gap:2px">
         <button class="ib" id="btnTheme" title="Toggle theme (T)"></button>
@@ -575,8 +644,8 @@ const mobile=()=>matchMedia('(max-width:900px)').matches;
 
 /* ---------- Icons (inline, so they work offline) ---------- */
 const ICONS={
- play:'<polygon points="7 4 20 12 7 20" fill="currentColor"/>',
- pause:'<rect x="6" y="4" width="4.6" height="16" rx="1.3" fill="currentColor"/><rect x="13.4" y="4" width="4.6" height="16" rx="1.3" fill="currentColor"/>',
+ play:'<path d="M7 4.5l12.5 7.5L7 19.5z" fill="currentColor"/>',
+ pause:'<rect x="6.5" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1" fill="currentColor"/>',
  prev:'<polygon points="19 5 9 12 19 19" fill="currentColor"/><line x1="5" y1="5" x2="5" y2="19"/>',
  next:'<polygon points="5 5 15 12 5 19" fill="currentColor"/><line x1="19" y1="5" x2="19" y2="19"/>',
  back:()=>`<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><text x="12" y="15.3" font-size="7.2" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="Inter,sans-serif">${P.skip}</text>`,
@@ -763,6 +832,15 @@ const isMedia=f=>f&&(/^(audio|video)\//.test(f.type)||AUDIO_EXT.test(f.name)||VI
 const isSub=f=>f&&/\.(srt|vtt)$/i.test(f.name);
 const kindOf=f=>(f.type.startsWith('video/')||VIDEO_EXT.test(f.name))&&!AUDIO_EXT.test(f.name)?'video':'audio';
 const baseName=n=>n.replace(/\.[^.]+$/,'');
+const displayTitle = filename => {
+  const title = baseName(filename)
+    .replace(/_+/g, ' ')
+    .trim();
+
+  return /[\p{L}\p{N}]/u.test(title)
+    ? title
+    : 'Untitled media';
+};
 const natural=(a,b)=>a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'});
 
 async function addFiles(input,{play=P.autoplay}={}){
@@ -777,7 +855,8 @@ async function addFiles(input,{play=P.autoplay}={}){
   for(const f of media){
     const key=`${f.name}|${f.size}|${f.lastModified}`;
     if(S.items.some(i=>i.key===key)){dup++;continue}
-    added.push({id:newId(),key,file:f,url:URL.createObjectURL(f),name:f.name,title:baseName(f.name).replace(/[_]+/g,' '),artist:'',album:'',
+    added.push({id:newId(),key,file:f,url:URL.createObjectURL(f),name: f.name,
+title: displayTitle(f.name),artist:'',album:'',
       kind:kindOf(f),size:f.size,dur:0,art:null,thumb:null,sub:null,bad:false});
   }
   subs.forEach(s=>{const b=baseName(s.name).toLowerCase();const it=added.find(i=>baseName(i.name).toLowerCase()===b);if(it)it.sub=s});
@@ -820,7 +899,12 @@ function readTags(it){
   if(!window.jsmediatags)return;
   try{
     window.jsmediatags.read(it.file,{onSuccess:({tags})=>{
-      if(tags.title)it.title=tags.title;if(tags.artist)it.artist=tags.artist;if(tags.album)it.album=tags.album;
+      const tagTitle = String(tags.title || '').trim();
+
+if (/[\p{L}\p{N}]/u.test(tagTitle)) {
+  it.title = tagTitle;
+}
+if(tags.artist)it.artist=tags.artist;if(tags.album)it.album=tags.album;
       if(tags.picture){try{const u8=new Uint8Array(tags.picture.data);it.art=URL.createObjectURL(new Blob([u8],{type:tags.picture.format||'image/jpeg'}));it.artType=tags.picture.format}catch(_){}}
       patchRow(it);if(it.id===S.cur)setMeta(it);
     },onError:()=>{}});
@@ -839,14 +923,52 @@ const visibleItems=()=>{
   return arr;
 };
 function rowHTML(it){
-  const fav=favSet.has(it.key);
-  const thumb=it.art?`<img src="${it.art}" alt="" loading="lazy">`:it.thumb?`<img src="${it.thumb}" alt="">`:ic(it.kind==='video'?'film':'music');
-  const sub=[it.artist||(it.kind==='video'?'Video':'Audio'),it.album||bytes(it.size)].filter(Boolean).join(' · ');
-  return `<div class="item${it.id===S.cur?' active':''}${it.bad?' bad':''}" data-id="${it.id}" role="option" tabindex="0" aria-selected="${it.id===S.cur}">
-    <div class="thumb">${thumb}<span class="eqbars"><i></i><i></i><i></i></span></div>
-    <div class="meta"><div class="ttl">${esc(it.title)}</div><div class="sub">${esc(sub)}</div></div>
-    <div class="end">${fav?`<span class="favd" aria-label="Favourite">${ic('star','')}</span>`:''}<span class="dur">${it.dur?fmt(it.dur):''}</span>
-      <div class="acts"><button class="ib sm ${fav?'on':''}" data-ra="fav" title="Favourite" aria-label="Favourite">${ic('star')}</button><button class="ib sm" data-ra="rm" title="Remove" aria-label="Remove">${ic('x')}</button></div></div>
+  const fav = favSet.has(it.key);
+
+  const thumb = it.art
+    ? `<img src="${it.art}" alt="" loading="lazy">`
+    : it.thumb
+      ? `<img src="${it.thumb}" alt="">`
+      : ic(it.kind === 'video' ? 'film' : 'music');
+
+  const sub = [
+    it.artist || (it.kind === 'video' ? 'Video' : 'Audio'),
+    it.album || bytes(it.size)
+  ].filter(Boolean).join(' · ');
+
+  return `<div class="item${it.id===S.cur?' active':''}${it.bad?' bad':''}${fav?' is-fav':''}"
+      data-id="${it.id}" role="option" tabindex="0"
+      aria-selected="${it.id===S.cur}">
+
+    <div class="thumb">
+      ${thumb}
+      <span class="eqbars"><i></i><i></i><i></i></span>
+    </div>
+
+    <div class="meta">
+      <div class="ttl">${esc(it.title)}</div>
+      <div class="sub">${esc(sub)}</div>
+    </div>
+
+    <div class="end">
+      <span class="dur">${it.dur ? fmt(it.dur) : ''}</span>
+
+      <div class="acts">
+        <button class="ib sm ${fav?'on':''}"
+          data-ra="fav"
+          title="${fav?'Remove favourite':'Add favourite'}"
+          aria-label="${fav?'Remove favourite':'Add favourite'}">
+          ${ic('star')}
+        </button>
+
+        <button class="ib sm"
+          data-ra="rm"
+          title="Remove"
+          aria-label="Remove">
+          ${ic('x')}
+        </button>
+      </div>
+    </div>
   </div>`;
 }
 function renderList(){
@@ -875,7 +997,9 @@ listEl.addEventListener('click',e=>{
   const ra=e.target.closest('[data-ra]')?.dataset.ra,id=row.dataset.id;
   if(ra==='fav'){toggleFav(id);return}
   if(ra==='rm'){removeItem(id);return}
-  load(id);if(mobile())app.classList.remove('side-open');
+  ensureAudio();
+load(id);
+if(mobile())app.classList.remove('side-open');
 });
 listEl.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList.contains('item')){e.preventDefault();load(e.target.dataset.id)}});
 $$('.tab').forEach(t=>t.onclick=()=>{S.tab=t.dataset.tab;renderList()});
@@ -912,11 +1036,37 @@ $('#btnSort').onclick=e=>showMenu([
   {label:'Shuffle order',icon:'shuffle',fn:()=>{for(let i=S.items.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[S.items[i],S.items[j]]=[S.items[j],S.items[i]]}renderList()}}
 ],{anchor:e.currentTarget,below:true});
 function sortBy(fn){S.items.sort(fn);S.tab='queue';renderList()}
+
 $('#btnClear').onclick=async()=>{
-  if(!S.items.length)return;
-  if(!await confirmDlg('Clear the whole library?','This removes every item from the queue. Your files on disk are not touched.','Clear library'))return;
-  closeMedia();S.items.forEach(i=>{URL.revokeObjectURL(i.url);if(i.art)URL.revokeObjectURL(i.art)});S.items=[];S.hist.recent=[];renderList();toast('Library cleared','','trash');
+  if(!await confirmDlg(
+    'Reset the whole library?',
+    'This clears the queue and forgets all saved folder access. Your original files on disk are not deleted.',
+    'Reset library'
+  ))return;
+
+  try {
+    await window.playMediaForgetSavedFolders();
+  } catch(error) {
+    console.error('Could not forget saved folders:', error);
+    toast('Could not forget saved folders. Try again','err');
+    return;
+  }
+
+  closeMedia();
+
+  S.items.forEach(i=>{
+    URL.revokeObjectURL(i.url);
+    if(i.art)URL.revokeObjectURL(i.art);
+  });
+
+  S.items=[];
+  S.hist.recent=[];
+  S.hist.stack=[];
+
+  renderList();
+  toast('Library reset. Saved folders forgotten','','trash');
 };
+
 
 /* =====================================================================
    PLAYBACK
@@ -946,7 +1096,6 @@ function load(id,{play=true,start=null}={}){
   S.startAt=start;
   renderList();
   const row=listEl.querySelector(`[data-id="${id}"]`);row?.scrollIntoView({block:'nearest',behavior:'smooth'});
-  ensureAudio();
   $('#seek').style.setProperty('--p','0%');$('#seek').style.setProperty('--b','0%');$('#tCur').textContent='0:00';$('#tDur').textContent=it.dur?fmt(it.dur):'0:00';
   if(play)V.play().catch(()=>{toast('Press play to start','','play')});
 }
@@ -1030,12 +1179,24 @@ function screenshot(){
 
 /* ---------- media events ---------- */
 const resumeKey=it=>'frame:pos:'+it.key;
-V.addEventListener('play',()=>{setIcon($('#btnPlay'),'pause');ensureAudio();listEl.classList.add('playing');tick();wake();
+V.addEventListener('play',()=>{
+  setIcon($('#btnPlay'),'pause');
+  listEl.classList.add('playing');
+  tick();
+  wake();
   if('mediaSession'in navigator)navigator.mediaSession.playbackState='playing'});
 V.addEventListener('pause',()=>{setIcon($('#btnPlay'),'play');listEl.classList.remove('playing');wake();
   if('mediaSession'in navigator)navigator.mediaSession.playbackState='paused'});
 V.addEventListener('waiting',()=>$('#spinner').classList.add('show'));
-['playing','canplay','seeked'].forEach(n=>V.addEventListener(n,()=>{$('#spinner').classList.remove('show');if(n==='playing')S.err=0}));
+['playing','canplay','seeked'].forEach(n=>V.addEventListener(n,()=>{$('#spinner').classList.remove('show');if(n==='playing'){
+  S.err=0;
+
+  const it=cur();
+  if(it && it.bad){
+    it.bad=false;
+    patchRow(it);
+  }
+}}));
 V.addEventListener('loadedmetadata',()=>{
   const it=cur();if(!it)return;
   it.dur=V.duration;
@@ -1057,12 +1218,39 @@ V.addEventListener('ended',()=>{
   if(P.after==='close'){closeMedia();return}
   goNext(true);
 });
-V.addEventListener('error',()=>{
-  if(!V.getAttribute('src'))return;
-  const it=cur();if(!it)return;it.bad=true;patchRow(it);
-  toast(`Can’t play “${it.title}” — format not supported`,'err');
-  if(++S.err<S.items.length)goNext(true);
+
+V.addEventListener('error', () => {
+  const it = cur();
+  if (!it) return;
+
+  const code = V.error?.code || 0;
+
+  // Ignore intentional aborts, such as switching tracks.
+  if (code === 1) return;
+
+  // Make sure the error belongs to the current media source.
+  const activeSrc = V.currentSrc || V.src;
+  if (activeSrc && activeSrc !== it.url) return;
+
+  const messages = {
+    2: 'The browser could not read the media data.',
+    3: 'The browser could not decode this media file.',
+    4: 'This media format or codec is not supported.'
+  };
+
+  it.bad = true;
+  patchRow(it);
+
+  toast(
+    messages[code] || 'Playback failed. Check the file and try again.',
+    'err'
+  );
+
+  if (++S.err < S.items.length) {
+    goNext(true);
+  }
 });
+
 
 /* ---------- progress / seek bar ---------- */
 const seekEl=$('#seek');let scrubbing=false;
