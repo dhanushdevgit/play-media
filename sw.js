@@ -4,7 +4,7 @@
    Personal media files are never cached or uploaded. */
 
 const CACHE_PREFIX = 'play-media-shell-';
-const CACHE_VERSION = 'v2.1.5'; // Increment when deploying updated app files.
+const CACHE_VERSION = 'v2.1.6'; // Increment when deploying updated app files.
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
 
 const SHELL_FILES = [
@@ -15,9 +15,9 @@ const SHELL_FILES = [
   './manifest.webmanifest',
   './media-access.js',
   './icons/favicon.svg',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/icon-maskable-512.png',
+  './icons/icon-192.webp',
+  './icons/icon-512.webp',
+  './icons/icon-maskable-512.webp',
   './logo.svg'
 ];
 
