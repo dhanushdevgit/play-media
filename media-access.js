@@ -991,3 +991,654 @@ async function getFileWithRetry(item) {
     void restoreSavedFolders();
   }
 })();
+
+
+/*
+ * PLAY MEDIA — Floating player switch / reload gesture control
+ *
+ * Installation:
+ *   Append this entire block AFTER the existing media-access.js IIFE.
+ *
+ * Supported pages:
+ *   MediaPlayer1.html and MediaPlayer2.html (case-insensitive filename check).
+ *
+ * Gestures:
+ *   - Tap once: activate the control.
+ *   - Tap again while active: move it to the next corner.
+ *   - Touch / pen: hold for 450 ms, then drag inward.
+ *   - Mouse: drag immediately; no hold delay.
+ *   - Inward vertical drag: switch to the other player.
+ *   - Inward horizontal drag: reload the current page.
+ *   - Release after the preview appears: perform the selected action.
+ *
+ * Appearance:
+ *   - Monochrome dark / light palette follows the device or browser theme.
+ *   - Responsive sizing, safe-area spacing, and reduced-motion support.
+ *   - The chosen corner is remembered in localStorage.
+ */
+(() => {
+  'use strict';
+
+  const currentFile = location.pathname.split('/').pop().toLowerCase();
+  if (currentFile !== 'mediaplayer1.html' && currentFile !== 'mediaplayer2.html') {
+    return;
+  }
+
+  // Prevent duplicate controls if this block is accidentally included twice.
+  if (document.getElementById('pm-gesture-dock')) return;
+
+  const POSITION_KEY = 'play-media:gesture-position';
+  const PAGE_KEY = 'play-media:last-page';
+
+  // Clockwise order, beginning at the bottom-right corner.
+  const CORNERS = ['bottom-right', 'bottom-left', 'top-left', 'top-right'];
+  const DRAG_THRESHOLD = 58;
+  const MOVE_TOLERANCE = 14;
+  const HOLD_DELAY = 450;
+  const ACTIVE_DURATION = 7200;
+  const FADE_DURATION = 1050;
+
+  let currentPosition = 'bottom-right';
+  let isActive = false;
+  let activeTimer = 0;
+  let hideTimer = 0;
+  let introDimTimer = 0;
+  let introHideTimer = 0;
+  let pointer = null;
+
+  try {
+    const savedPosition = localStorage.getItem(POSITION_KEY);
+    if (CORNERS.includes(savedPosition)) currentPosition = savedPosition;
+  } catch (_) {
+    // Storage may be unavailable in private or restricted browsing contexts.
+  }
+
+  const style = document.createElement('style');
+  style.id = 'pm-gesture-style';
+  style.textContent = `
+    #pm-gesture-dock {
+      /* Dark monochrome defaults. Light mode overrides these variables below. */
+      --pm-text: #f5f5f5;
+      --pm-muted: rgba(245,245,245,.68);
+      --pm-border: rgba(255,255,255,.22);
+      --pm-face-hi: #555555;
+      --pm-face: #111111;
+      --pm-selected-hi: #777777;
+      --pm-selected: #171717;
+      --pm-orbit-active: rgba(250,250,250,.96);
+      --pm-orbit-rest: rgba(255,255,255,.13);
+      --pm-shadow: rgba(0,0,0,.42);
+      --pm-focus: #ffffff;
+
+      position: fixed;
+      z-index: 2147483000;
+      width: clamp(52px, 7vw, 60px);
+      height: clamp(52px, 7vw, 60px);
+      box-sizing: border-box;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      appearance: none;
+      -webkit-appearance: none;
+      opacity: 0;
+      visibility: visible;
+      overflow: visible;
+      background: transparent;
+      color: var(--pm-text);
+      line-height: 0;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+      transition: opacity .38s ease, transform .24s ease, filter .24s ease;
+      filter: drop-shadow(0 7px 22px var(--pm-shadow));
+      outline: none;
+    }
+
+    #pm-gesture-dock[data-corner="bottom-right"] {
+      right: calc(env(safe-area-inset-right, 0px) + 14px);
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+    }
+    #pm-gesture-dock[data-corner="bottom-left"] {
+      left: calc(env(safe-area-inset-left, 0px) + 14px);
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+    }
+    #pm-gesture-dock[data-corner="top-left"] {
+      left: calc(env(safe-area-inset-left, 0px) + 14px);
+      top: calc(env(safe-area-inset-top, 0px) + 14px);
+    }
+    #pm-gesture-dock[data-corner="top-right"] {
+      right: calc(env(safe-area-inset-right, 0px) + 14px);
+      top: calc(env(safe-area-inset-top, 0px) + 14px);
+    }
+
+    #pm-gesture-dock.pm-intro { opacity: .68; }
+    #pm-gesture-dock.pm-dimmed { opacity: .20; }
+    #pm-gesture-dock.pm-invisible { opacity: 0; }
+    #pm-gesture-dock.pm-active,
+    #pm-gesture-dock.pm-dragging,
+    #pm-gesture-dock.pm-pressed { opacity: 1; }
+
+    @media (hover: hover) and (pointer: fine) {
+      #pm-gesture-dock:hover { opacity: 1; }
+    }
+    #pm-gesture-dock:focus-visible {
+      opacity: 1;
+      outline: 2px solid var(--pm-focus);
+      outline-offset: 5px;
+    }
+    #pm-gesture-dock:active { cursor: grabbing; }
+
+    #pm-gesture-dock .pm-orbit {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: conic-gradient(
+        from -90deg,
+        var(--pm-orbit-active) var(--pm-progress, 0%),
+        var(--pm-orbit-rest) 0
+      );
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
+      pointer-events: none;
+    }
+
+    #pm-gesture-dock .pm-face {
+      position: absolute;
+      inset: 5px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--pm-border);
+      border-radius: 50%;
+      background: radial-gradient(circle at 32% 24%, var(--pm-face-hi), var(--pm-face) 72%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 3px 12px var(--pm-shadow);
+      pointer-events: none;
+      transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease;
+    }
+
+    #pm-gesture-dock .pm-glyph {
+      display: block;
+      color: var(--pm-text);
+      font: 600 23px/1 system-ui, sans-serif;
+      transform: translateY(-1px);
+      text-shadow: 0 1px 9px rgba(255,255,255,.18);
+      pointer-events: none;
+    }
+
+    #pm-gesture-dock.pm-hold-ready .pm-face {
+      border-color: var(--pm-text);
+      box-shadow: 0 0 0 3px rgba(127,127,127,.20), inset 0 1px 0 rgba(255,255,255,.16);
+    }
+    #pm-gesture-dock.pm-hold-ready .pm-glyph {
+      transform: translateY(-1px) scale(1.08);
+    }
+    #pm-gesture-dock.pm-selected .pm-face {
+      background: radial-gradient(circle at 32% 24%, var(--pm-selected-hi), var(--pm-selected) 72%);
+      border-color: var(--pm-text);
+    }
+    #pm-gesture-dock.pm-dragging .pm-face { transform: scale(.94); }
+
+    #pm-gesture-trail {
+      position: fixed;
+      z-index: 2147482998;
+      height: 2px;
+      border-radius: 99px;
+      transform-origin: 0 50%;
+      background: linear-gradient(90deg, rgba(255,255,255,.12), rgba(255,255,255,.92));
+      box-shadow: 0 0 12px rgba(127,127,127,.35);
+      pointer-events: none;
+      display: none;
+    }
+
+    #pm-gesture-preview {
+      --pm-preview-text: #f5f5f5;
+      --pm-preview-muted: rgba(245,245,245,.68);
+      --pm-preview-border: rgba(255,255,255,.22);
+      --pm-preview-bg: rgba(15,15,15,.96);
+      --pm-preview-icon-bg: rgba(255,255,255,.10);
+      position: fixed;
+      z-index: 2147483001;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: max-content;
+      max-width: calc(100vw - 16px);
+      box-sizing: border-box;
+      padding: 10px 12px;
+      border: 1px solid var(--pm-preview-border);
+      border-radius: 14px;
+      color: var(--pm-preview-text);
+      background: var(--pm-preview-bg);
+      box-shadow: 0 12px 34px rgba(0,0,0,.30), inset 0 1px 0 rgba(255,255,255,.07);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      pointer-events: none;
+    }
+    #pm-gesture-preview[hidden] { display: none !important; }
+
+    #pm-gesture-preview .pm-preview-icon {
+      display: grid;
+      place-items: center;
+      flex: 0 0 32px;
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      color: var(--pm-preview-text);
+      background: var(--pm-preview-icon-bg);
+      font: 600 19px/1 system-ui, sans-serif;
+    }
+    #pm-gesture-preview .pm-preview-copy {
+      display: grid;
+      gap: 3px;
+      min-width: 0;
+    }
+    #pm-gesture-preview strong {
+      color: var(--pm-preview-text);
+      font: 750 10px/1.2 system-ui, sans-serif;
+      letter-spacing: .09em;
+      overflow-wrap: anywhere;
+    }
+    #pm-gesture-preview small {
+      color: var(--pm-preview-muted);
+      font: 500 10px/1.3 system-ui, sans-serif;
+      overflow-wrap: anywhere;
+    }
+
+    /* Pure monochrome light theme, following the OS/browser color scheme. */
+    @media (prefers-color-scheme: light) {
+      #pm-gesture-dock {
+        --pm-text: #171717;
+        --pm-muted: rgba(23,23,23,.66);
+        --pm-border: rgba(0,0,0,.20);
+        --pm-face-hi: #ffffff;
+        --pm-face: #d9d9d9;
+        --pm-selected-hi: #f4f4f4;
+        --pm-selected: #bdbdbd;
+        --pm-orbit-active: rgba(20,20,20,.92);
+        --pm-orbit-rest: rgba(0,0,0,.12);
+        --pm-shadow: rgba(0,0,0,.22);
+        --pm-focus: #111111;
+      }
+      #pm-gesture-dock .pm-glyph { text-shadow: 0 1px 7px rgba(0,0,0,.12); }
+      #pm-gesture-trail {
+        background: linear-gradient(90deg, rgba(0,0,0,.10), rgba(0,0,0,.78));
+        box-shadow: 0 0 12px rgba(0,0,0,.18);
+      }
+      #pm-gesture-preview {
+        --pm-preview-text: #171717;
+        --pm-preview-muted: rgba(23,23,23,.68);
+        --pm-preview-border: rgba(0,0,0,.16);
+        --pm-preview-bg: rgba(250,250,250,.97);
+        --pm-preview-icon-bg: rgba(0,0,0,.07);
+        box-shadow: 0 12px 34px rgba(0,0,0,.16), inset 0 1px 0 rgba(255,255,255,.9);
+      }
+    }
+
+    /* Keep a barely visible touch target on touch-only screens after fade-out. */
+    @media (hover: none) and (pointer: coarse) {
+      #pm-gesture-dock.pm-invisible { opacity: .07; }
+    }
+
+    @media (max-width: 420px) {
+      #pm-gesture-dock {
+        width: 54px;
+        height: 54px;
+      }
+      #pm-gesture-preview {
+        gap: 8px;
+        padding: 9px 10px;
+        border-radius: 12px;
+      }
+      #pm-gesture-preview .pm-preview-icon {
+        flex-basis: 29px;
+        width: 29px;
+        height: 29px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #pm-gesture-dock,
+      #pm-gesture-dock .pm-face { transition: none; }
+    }
+  `;
+  (document.head || document.documentElement).appendChild(style);
+
+  const dock = document.createElement('button');
+  dock.id = 'pm-gesture-dock';
+  dock.type = 'button';
+  dock.dataset.corner = currentPosition;
+  dock.setAttribute(
+    'aria-label',
+    'Player actions. Tap to activate. Tap again to move. Hold and drag inward to switch player or reload.'
+  );
+  dock.setAttribute('aria-pressed', 'false');
+  dock.title = 'Tap to activate · tap again to move · hold and drag inward for an action';
+
+  const orbit = document.createElement('span');
+  orbit.className = 'pm-orbit';
+  orbit.setAttribute('aria-hidden', 'true');
+
+  const face = document.createElement('span');
+  face.className = 'pm-face';
+
+  const glyph = document.createElement('span');
+  glyph.className = 'pm-glyph';
+  glyph.textContent = '✣';
+  glyph.setAttribute('aria-hidden', 'true');
+
+  face.appendChild(glyph);
+  dock.append(orbit, face);
+
+  const trail = document.createElement('div');
+  trail.id = 'pm-gesture-trail';
+  trail.setAttribute('aria-hidden', 'true');
+
+  const preview = document.createElement('div');
+  preview.id = 'pm-gesture-preview';
+  preview.hidden = true;
+  preview.setAttribute('role', 'status');
+  preview.setAttribute('aria-live', 'polite');
+
+  const previewIcon = document.createElement('span');
+  previewIcon.className = 'pm-preview-icon';
+  previewIcon.setAttribute('aria-hidden', 'true');
+
+  const previewCopy = document.createElement('span');
+  previewCopy.className = 'pm-preview-copy';
+
+  const previewTitle = document.createElement('strong');
+  const previewHint = document.createElement('small');
+  previewCopy.append(previewTitle, previewHint);
+  preview.append(previewIcon, previewCopy);
+
+  (document.body || document.documentElement).append(trail, preview, dock);
+
+  function clearIntroTimers() {
+    clearTimeout(introDimTimer);
+    clearTimeout(introHideTimer);
+  }
+
+  function scheduleAutoHide() {
+    clearTimeout(activeTimer);
+    clearTimeout(hideTimer);
+
+    activeTimer = setTimeout(() => {
+      isActive = false;
+      dock.classList.remove('pm-active');
+      dock.classList.add('pm-dimmed');
+      dock.setAttribute('aria-pressed', 'false');
+
+      hideTimer = setTimeout(() => {
+        if (!isActive) {
+          dock.classList.remove('pm-dimmed');
+          dock.classList.add('pm-invisible');
+        }
+      }, FADE_DURATION);
+    }, ACTIVE_DURATION);
+  }
+
+  function activate() {
+    isActive = true;
+    clearIntroTimers();
+    clearTimeout(hideTimer);
+    dock.classList.remove('pm-intro', 'pm-dimmed', 'pm-invisible');
+    dock.classList.add('pm-active');
+    dock.setAttribute('aria-pressed', 'true');
+    scheduleAutoHide();
+  }
+
+  function applyPosition() {
+    dock.dataset.corner = currentPosition;
+    try {
+      localStorage.setItem(POSITION_KEY, currentPosition);
+    } catch (_) {
+      // Position remains usable for this page even if storage is unavailable.
+    }
+  }
+
+  function cyclePosition() {
+    const index = CORNERS.indexOf(currentPosition);
+    currentPosition = CORNERS[(index + 1) % CORNERS.length];
+    applyPosition();
+    activate();
+  }
+
+  function handleTap() {
+    if (isActive) cyclePosition();
+    else activate();
+  }
+
+  function getOtherPlayer() {
+    return currentFile === 'mediaplayer1.html'
+      ? 'MediaPlayer2.html'
+      : 'MediaPlayer1.html';
+  }
+
+  function executeAction(action) {
+    if (action === 'switch') {
+      const destination = getOtherPlayer();
+      try {
+        localStorage.setItem(PAGE_KEY, destination.toLowerCase());
+      } catch (_) {
+        // Navigation should still work even if storage is unavailable.
+      }
+      location.assign('./' + destination);
+    } else if (action === 'reload') {
+      location.reload();
+    }
+  }
+
+  function setPreview(action, x, y) {
+    const switching = action === 'switch';
+    const nextPlayer = currentFile === 'mediaplayer1.html' ? 'PLAYER 2' : 'PLAYER 1';
+
+    previewIcon.textContent = switching ? '⇄' : '↻';
+    previewTitle.textContent = switching ? 'SWITCH TO ' + nextPlayer : 'RELOAD PAGE';
+    previewHint.textContent = switching
+      ? 'Release to open the other player'
+      : 'Release to reload this page';
+
+    // Reveal first so the actual responsive dimensions can be measured.
+    preview.hidden = false;
+    const rect = preview.getBoundingClientRect();
+    const margin = 8;
+    const gap = 18;
+    const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+    const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+
+    let left = x + gap;
+    if (left + rect.width > viewportWidth - margin) {
+      left = x - rect.width - gap;
+    }
+    left = Math.max(margin, Math.min(left, viewportWidth - rect.width - margin));
+
+    let top = y - rect.height - gap;
+    if (top < margin) top = y + 22;
+    top = Math.max(margin, Math.min(top, viewportHeight - rect.height - margin));
+
+    preview.style.left = left + 'px';
+    preview.style.top = top + 'px';
+  }
+
+  function clearDragVisuals() {
+    dock.classList.remove('pm-hold-ready', 'pm-dragging', 'pm-selected', 'pm-pressed');
+    dock.removeAttribute('data-action');
+    dock.style.setProperty('--pm-progress', '0%');
+    glyph.textContent = '✣';
+    trail.style.display = 'none';
+    preview.hidden = true;
+  }
+
+  function onPointerDown(event) {
+    if (pointer) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+
+    event.preventDefault();
+
+    const needsHold = event.pointerType === 'touch' || event.pointerType === 'pen';
+    pointer = {
+      id: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      moved: false,
+      selected: null,
+      holdReady: !needsHold,
+      holdCancelled: false,
+      holdTimer: 0
+    };
+
+    if (needsHold) {
+      const pointerId = event.pointerId;
+      pointer.holdTimer = setTimeout(() => {
+        if (!pointer || pointer.id !== pointerId || pointer.holdCancelled) return;
+        pointer.holdReady = true;
+        dock.classList.add('pm-hold-ready');
+        dock.style.setProperty('--pm-progress', '20%');
+      }, HOLD_DELAY);
+    }
+
+    dock.classList.add('pm-pressed');
+    try {
+      dock.setPointerCapture(event.pointerId);
+    } catch (_) {
+      // Pointer capture is not available in every embedded browser.
+    }
+  }
+
+  function onPointerMove(event) {
+    if (!pointer || pointer.id !== event.pointerId) return;
+
+    if (event.cancelable) event.preventDefault();
+
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+
+    const dx = pointer.x - pointer.startX;
+    const dy = pointer.y - pointer.startY;
+    const distance = Math.hypot(dx, dy);
+
+    // A touch/pen gesture must remain still until the hold delay completes.
+    if (!pointer.holdReady) {
+      if (distance > MOVE_TOLERANCE) {
+        pointer.holdCancelled = true;
+        clearTimeout(pointer.holdTimer);
+        dock.classList.remove('pm-hold-ready');
+        dock.style.setProperty('--pm-progress', '0%');
+      }
+      return;
+    }
+
+    if (distance > MOVE_TOLERANCE && !pointer.moved) {
+      clearTimeout(pointer.holdTimer);
+      dock.classList.remove('pm-hold-ready');
+      pointer.moved = true;
+      activate();
+      dock.classList.add('pm-dragging');
+    }
+    if (!pointer.moved) return;
+
+    const fromRight = currentPosition.endsWith('right');
+    const fromBottom = currentPosition.startsWith('bottom');
+    const inwardX = fromRight ? -dx : dx;
+    const inwardY = fromBottom ? -dy : dy;
+    const inwardProgress = Math.max(0, inwardX, inwardY);
+    const progress = Math.max(0, Math.min(100, inwardProgress / DRAG_THRESHOLD * 100));
+    dock.style.setProperty('--pm-progress', progress + '%');
+
+    let selected = null;
+    if (inwardX >= DRAG_THRESHOLD && inwardX >= inwardY) {
+      selected = 'reload';
+    } else if (inwardY >= DRAG_THRESHOLD) {
+      selected = 'switch';
+    }
+
+    pointer.selected = selected;
+    dock.classList.toggle('pm-selected', !!selected);
+
+    if (selected) {
+      dock.dataset.action = selected;
+      glyph.textContent = selected === 'switch' ? '⇅' : '↻';
+      setPreview(selected, pointer.x, pointer.y);
+    } else {
+      dock.removeAttribute('data-action');
+      glyph.textContent = '✣';
+      preview.hidden = true;
+    }
+
+    const angle = Math.atan2(dy, dx);
+    trail.style.left = pointer.startX + 'px';
+    trail.style.top = pointer.startY + 'px';
+    trail.style.width = distance + 'px';
+    trail.style.transform = 'rotate(' + angle + 'rad)';
+    trail.style.display = 'block';
+  }
+
+  function onPointerUp(event) {
+    if (!pointer || pointer.id !== event.pointerId) return;
+
+    const completed = pointer;
+    pointer = null;
+
+    clearTimeout(completed.holdTimer);
+    dock.classList.remove('pm-pressed');
+    clearDragVisuals();
+
+    if (completed.holdCancelled) return;
+
+    if (completed.moved) {
+      if (completed.selected) executeAction(completed.selected);
+      else activate();
+    } else {
+      // A normal tap, or a completed hold without a drag, activates the control.
+      handleTap();
+    }
+  }
+
+  function onPointerCancel(event) {
+    if (!pointer || pointer.id !== event.pointerId) return;
+
+    clearTimeout(pointer.holdTimer);
+    pointer = null;
+    clearDragVisuals();
+  }
+
+  dock.addEventListener('pointerdown', onPointerDown, { passive: false });
+  dock.addEventListener('pointermove', onPointerMove, { passive: false });
+  dock.addEventListener('pointerup', onPointerUp);
+  dock.addEventListener('pointercancel', onPointerCancel);
+  dock.addEventListener('lostpointercapture', onPointerCancel);
+
+  // Native keyboard activation (Enter / Space) remains available.
+  dock.addEventListener('click', event => {
+    event.preventDefault();
+    if (event.detail === 0) handleTap();
+  });
+
+  // Intro hint: visible briefly, then dimmed, then nearly invisible.
+  dock.classList.add('pm-intro');
+  introDimTimer = setTimeout(() => {
+    if (!isActive) {
+      dock.classList.remove('pm-intro');
+      dock.classList.add('pm-dimmed');
+    }
+  }, 2200);
+
+  introHideTimer = setTimeout(() => {
+    if (!isActive) {
+      dock.classList.remove('pm-intro', 'pm-dimmed');
+      dock.classList.add('pm-invisible');
+    }
+  }, 4700);
+
+  // Clear pending timers when this page is being discarded or placed in the BFCache.
+  window.addEventListener('pagehide', () => {
+    clearIntroTimers();
+    clearTimeout(activeTimer);
+    clearTimeout(hideTimer);
+    if (pointer) clearTimeout(pointer.holdTimer);
+  }, { once: true });
+})();
