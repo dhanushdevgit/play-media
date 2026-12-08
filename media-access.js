@@ -1005,7 +1005,9 @@ async function getFileWithRetry(item) {
  * Gestures:
  *   - Tap once: activate the control.
  *   - Tap again while active: move it to the next corner.
- *   - Touch / pen: hold for 450 ms, then drag inward.
+ *   - Touch / pen: hold for 450 ms, then drag inward (30 px pre-hold drift tolerance).
+ *   - Native long-press context menus and text/drag selection are suppressed on the control.
+ *   - Document-level pointer tracking continues the gesture outside the button.
  *   - Mouse: drag immediately; no hold delay.
  *   - Inward vertical drag: switch to the other player.
  *   - Inward horizontal drag: reload the current page.
@@ -1032,8 +1034,10 @@ async function getFileWithRetry(item) {
 
   // Clockwise order, beginning at the bottom-right corner.
   const CORNERS = ['bottom-right', 'bottom-left', 'top-left', 'top-right'];
-  const DRAG_THRESHOLD = 58;
-  const MOVE_TOLERANCE = 14;
+  const DRAG_THRESHOLD = 52;
+  const MOVE_TOLERANCE = 10;
+  // Allow normal finger wobble while the long-press timer is running.
+  const HOLD_MOVE_TOLERANCE = 30;
   const HOLD_DELAY = 450;
   const ACTIVE_DURATION = 7200;
   const FADE_DURATION = 1050;
@@ -1088,10 +1092,14 @@ async function getFileWithRetry(item) {
       line-height: 0;
       cursor: grab;
       touch-action: none;
+      -ms-touch-action: none;
+      overscroll-behavior: contain;
       user-select: none;
       -webkit-user-select: none;
       -webkit-touch-callout: none;
       -webkit-tap-highlight-color: transparent;
+      -webkit-user-drag: none;
+      pointer-events: auto;
       transition: opacity .38s ease, transform .24s ease, filter .24s ease;
       filter: drop-shadow(0 7px 22px var(--pm-shadow));
       outline: none;
@@ -1130,6 +1138,13 @@ async function getFileWithRetry(item) {
       outline-offset: 5px;
     }
     #pm-gesture-dock:active { cursor: grabbing; }
+
+    #pm-gesture-dock,
+    #pm-gesture-dock * {
+      -webkit-user-select: none !important;
+      user-select: none !important;
+      -webkit-touch-callout: none !important;
+    }
 
     #pm-gesture-dock .pm-orbit {
       position: absolute;
@@ -1315,6 +1330,7 @@ async function getFileWithRetry(item) {
   );
   dock.setAttribute('aria-pressed', 'false');
   dock.title = 'Tap to activate · tap again to move · hold and drag inward for an action';
+  dock.draggable = false;
 
   const orbit = document.createElement('span');
   orbit.className = 'pm-orbit';
@@ -1472,14 +1488,17 @@ async function getFileWithRetry(item) {
   }
 
   function onPointerDown(event) {
-    if (pointer) return;
+    // Ignore secondary fingers: one pointer owns the gesture from start to finish.
+    if (pointer || event.isPrimary === false) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
 
-    event.preventDefault();
+    if (event.cancelable) event.preventDefault();
 
     const needsHold = event.pointerType === 'touch' || event.pointerType === 'pen';
     pointer = {
       id: event.pointerId,
+      pressX: event.clientX,
+      pressY: event.clientY,
       startX: event.clientX,
       startY: event.clientY,
       x: event.clientX,
@@ -1491,21 +1510,29 @@ async function getFileWithRetry(item) {
       holdTimer: 0
     };
 
+    dock.classList.add('pm-pressed');
+
     if (needsHold) {
       const pointerId = event.pointerId;
-      pointer.holdTimer = setTimeout(() => {
+      pointer.holdTimer = window.setTimeout(() => {
         if (!pointer || pointer.id !== pointerId || pointer.holdCancelled) return;
+
+        // Re-anchor at the finger's current location. Small natural finger drift
+        // during the hold will not count as part of the actual drag distance.
         pointer.holdReady = true;
+        pointer.startX = pointer.x;
+        pointer.startY = pointer.y;
         dock.classList.add('pm-hold-ready');
         dock.style.setProperty('--pm-progress', '20%');
       }, HOLD_DELAY);
     }
 
-    dock.classList.add('pm-pressed');
+    // Pointer capture is preferred, but document-level listeners below also
+    // keep the drag working in browsers with incomplete pointer-capture support.
     try {
       dock.setPointerCapture(event.pointerId);
     } catch (_) {
-      // Pointer capture is not available in every embedded browser.
+      // Document listeners provide the fallback.
     }
   }
 
@@ -1521,9 +1548,15 @@ async function getFileWithRetry(item) {
     const dy = pointer.y - pointer.startY;
     const distance = Math.hypot(dx, dy);
 
-    // A touch/pen gesture must remain still until the hold delay completes.
+    // Before the hold completes, tolerate a little finger movement. Larger
+    // movement means the user is scrolling/tapping rather than holding here.
     if (!pointer.holdReady) {
-      if (distance > MOVE_TOLERANCE) {
+      const holdDrift = Math.hypot(
+        pointer.x - pointer.pressX,
+        pointer.y - pointer.pressY
+      );
+
+      if (holdDrift > HOLD_MOVE_TOLERANCE) {
         pointer.holdCancelled = true;
         clearTimeout(pointer.holdTimer);
         dock.classList.remove('pm-hold-ready');
@@ -1606,11 +1639,36 @@ async function getFileWithRetry(item) {
     clearDragVisuals();
   }
 
+  function suppressNativeContextMenu(event) {
+    // Suppress the Android/Xiaomi long-press menu only for this control or
+    // while a gesture that began on this control is in progress.
+    if (dock.contains(event.target) || pointer) {
+      if (event.cancelable) event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
+  function suppressNativeDrag(event) {
+    if (dock.contains(event.target)) {
+      if (event.cancelable) event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
   dock.addEventListener('pointerdown', onPointerDown, { passive: false });
-  dock.addEventListener('pointermove', onPointerMove, { passive: false });
-  dock.addEventListener('pointerup', onPointerUp);
-  dock.addEventListener('pointercancel', onPointerCancel);
-  dock.addEventListener('lostpointercapture', onPointerCancel);
+  // Listen on document so dragging remains tracked after the finger leaves the
+  // 54–60 px button, even where setPointerCapture is unreliable.
+  document.addEventListener('pointermove', onPointerMove, { passive: false });
+  document.addEventListener('pointerup', onPointerUp, { passive: false });
+  document.addEventListener('pointercancel', onPointerCancel, { passive: false });
+  // Do not cancel on lostpointercapture: document tracking remains active if a
+  // browser releases capture unexpectedly; pointercancel still ends real cancels.
+
+  // Xiaomi/Android browsers can show a native long-press context menu even on
+  // custom controls. Cancel it explicitly, rather than relying on CSS alone.
+  document.addEventListener('contextmenu', suppressNativeContextMenu, true);
+  dock.addEventListener('selectstart', suppressNativeDrag, true);
+  dock.addEventListener('dragstart', suppressNativeDrag, true);
 
   // Native keyboard activation (Enter / Space) remains available.
   dock.addEventListener('click', event => {
@@ -1639,6 +1697,9 @@ async function getFileWithRetry(item) {
     clearIntroTimers();
     clearTimeout(activeTimer);
     clearTimeout(hideTimer);
-    if (pointer) clearTimeout(pointer.holdTimer);
+    if (pointer) {
+      clearTimeout(pointer.holdTimer);
+      pointer = null;
+    }
   }, { once: true });
 })();
