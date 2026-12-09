@@ -1703,3 +1703,69 @@ async function getFileWithRetry(item) {
     }
   }, { once: true });
 })();
+
+
+/* ---------- FORCE PITCH PRESERVATION OFF ---------- */
+(() => {
+    'use strict';
+
+    const processedMedia = new WeakSet();
+
+    function disablePitchPreservation(media) {
+        if (!(media instanceof HTMLMediaElement)) return;
+        if (processedMedia.has(media)) return;
+
+        processedMedia.add(media);
+
+        const forcePitchOff = () => {
+            try {
+                if ('preservesPitch' in media)
+                    media.preservesPitch = false;
+
+                if ('webkitPreservesPitch' in media)
+                    media.webkitPreservesPitch = false;
+
+                if ('mozPreservesPitch' in media)
+                    media.mozPreservesPitch = false;
+            } catch (error) {
+                console.warn('Could not disable pitch preservation:', error);
+            }
+        };
+
+        // Disable immediately.
+        forcePitchOff();
+
+        // Keep it disabled when playback metadata or speed changes.
+        media.addEventListener('loadedmetadata', forcePitchOff);
+        media.addEventListener('ratechange', forcePitchOff);
+    }
+
+    function scanMedia(root) {
+        if (root instanceof HTMLMediaElement)
+            disablePitchPreservation(root);
+
+        if (root && typeof root.querySelectorAll === 'function') {
+            root.querySelectorAll('audio, video')
+                .forEach(disablePitchPreservation);
+        }
+    }
+
+    // Handle media elements already on the page.
+    scanMedia(document);
+
+    // Handle media elements added later.
+    const observer = new MutationObserver(records => {
+        records.forEach(record => {
+            record.addedNodes.forEach(scanMedia);
+        });
+    });
+
+    observer.observe(document.documentElement, {
+        childList: true,
+        subtree: true
+    });
+
+    // Optional manual re-check.
+    window.disablePitchPreservation = () => scanMedia(document);
+
+})();
