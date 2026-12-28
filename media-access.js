@@ -121,7 +121,7 @@ so a single user tap is used to re-authorize all saved handles at once. */
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
-    closeBtn.textContent = '✕';
+    closeBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" style="display:block;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round"><path d="M17.5 6.5l-11 11M6.5 6.5l11 11"/></svg>';
     closeBtn.ariaLabel = 'Dismiss';
     Object.assign(closeBtn.style, {
       background: 'transparent',
@@ -1057,6 +1057,21 @@ async function getFileWithRetry(item) {
     // Storage may be unavailable in private or restricted browsing contexts.
   }
 
+  const PM_ICONS = {
+    actions: '<path d="M9 5.5 12 2.5l3 3M9 18.5l3 3 3-3M5.5 9l-3 3 3 3M18.5 9l3 3-3 3"/><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/>',
+    switchHold: '<path d="M8 19.5v-15M4.5 8 8 4.5 11.5 8M16 4.5v15M12.5 16l3.5 3.5 3.5-3.5"/>',
+    switchTo: '<path d="M4.5 8h15M16 4.5 19.5 8 16 11.5M19.5 16h-15M8 12.5 4.5 16 8 19.5"/>',
+    reload: '<path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.6"/><path d="M20 3.6v5h-5"/>'
+  };
+
+  // Inline styles keep each page's global svg rules from resizing these icons.
+  function setIcon(el, name, size) {
+    if (el.dataset.icon === name) return;
+    el.dataset.icon = name;
+    el.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" style="display:block;width:' + size + 'px;height:' + size +
+      'px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none">' + PM_ICONS[name] + '</svg>';
+  }
+
   const style = document.createElement('style');
   style.id = 'pm-gesture-style';
   style.textContent = `
@@ -1341,7 +1356,7 @@ async function getFileWithRetry(item) {
 
   const glyph = document.createElement('span');
   glyph.className = 'pm-glyph';
-  glyph.textContent = '✣';
+  setIcon(glyph, 'actions', 24);
   glyph.setAttribute('aria-hidden', 'true');
 
   face.appendChild(glyph);
@@ -1450,7 +1465,7 @@ async function getFileWithRetry(item) {
     const switching = action === 'switch';
     const nextPlayer = currentFile === 'mediaplayer1.html' ? 'PLAYER 2' : 'PLAYER 1';
 
-    previewIcon.textContent = switching ? '⇄' : '↻';
+    setIcon(previewIcon, switching ? 'switchTo' : 'reload', 19);
     previewTitle.textContent = switching ? 'SWITCH TO ' + nextPlayer : 'RELOAD PAGE';
     previewHint.textContent = switching
       ? 'Release to open the other player'
@@ -1482,7 +1497,7 @@ async function getFileWithRetry(item) {
     dock.classList.remove('pm-hold-ready', 'pm-dragging', 'pm-selected', 'pm-pressed');
     dock.removeAttribute('data-action');
     dock.style.setProperty('--pm-progress', '0%');
-    glyph.textContent = '✣';
+    setIcon(glyph, 'actions', 24);
     trail.style.display = 'none';
     preview.hidden = true;
   }
@@ -1594,11 +1609,11 @@ async function getFileWithRetry(item) {
 
     if (selected) {
       dock.dataset.action = selected;
-      glyph.textContent = selected === 'switch' ? '⇅' : '↻';
+      setIcon(glyph, selected === 'switch' ? 'switchHold' : 'reload', 24);
       setPreview(selected, pointer.x, pointer.y);
     } else {
       dock.removeAttribute('data-action');
-      glyph.textContent = '✣';
+      setIcon(glyph, 'actions', 24);
       preview.hidden = true;
     }
 
@@ -1768,4 +1783,209 @@ async function getFileWithRetry(item) {
     // Optional manual re-check.
     window.disablePitchPreservation = () => scanMedia(document);
 
+})();
+
+/* =====================================================================
+   Interaction layer: ripple, press-down and hover feedback.
+   Purely visual. It never changes a control's markup, layout or handlers.
+   ===================================================================== */
+(() => {
+  'use strict';
+
+  if (window.__pmInteractions) return;
+  window.__pmInteractions = true;
+
+  const TARGETS = 'button, .itm, .item, .sw, .chip, #tDur';
+  const OVERLAYS = '.help.show, .pm-settings.show, #modalRoot.show, .menu.show';
+  const TOUCH_DELAY = 70;   // lets a scroll gesture cancel before anything is drawn
+  const SLOP = 8;
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  const style = document.createElement('style');
+  style.id = 'pm-interaction-style';
+  style.textContent = `
+    button, .itm, .item, .sw, .chip, #tDur { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    #pm-gesture-dock { touch-action: none; }
+
+    .pm-ripple {
+      position: fixed;
+      z-index: 2147483100;
+      overflow: hidden;
+      pointer-events: none;
+      contain: strict;
+    }
+    .pm-ripple i {
+      position: absolute;
+      border-radius: 50%;
+      background: currentColor;
+      opacity: .18;
+      transform: scale(0);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .stab, .mi, .pm-settings-select, .sel {
+        transition: background-color .18s ease, color .18s ease, border-color .18s ease, scale .14s ease;
+      }
+      .stab:active, .mi:active:not(:disabled), .chip:active, #tDur:active { scale: .97; }
+      .sw i { transition: background-color .2s ease, filter .18s ease, scale .14s ease; }
+      .sw:active i { scale: .94; }
+      #playMediaNotice button { transition: filter .18s ease, scale .14s ease; }
+      #playMediaNotice button:active { scale: .95; }
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .find:hover, .pm-settings-select:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--line2); }
+      .sw:hover i { filter: brightness(1.18); }
+      #playMediaNotice button:hover { filter: brightness(1.12); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      button:active, .itm:active, .item:active { transform: none !important; scale: none !important; }
+    }
+  `;
+  (document.head || document.documentElement).appendChild(style);
+
+  // iOS Safari only applies :active styles once a touch listener exists.
+  document.addEventListener('touchstart', () => {}, { passive: true });
+
+  let pending = null;
+
+  function findTarget(node) {
+    const el = node instanceof Element ? node.closest(TARGETS) : null;
+    return el && !el.disabled ? el : null;
+  }
+
+  function surfaceOf(el) {
+    if (el.id === 'pm-gesture-dock') return el.querySelector('.pm-face') || el;
+    if (el.classList.contains('sw')) return el.querySelector('i') || el;
+    return el;
+  }
+
+  function ripple(el, x, y) {
+    if (calm.matches || !el.isConnected) return;
+    const surface = surfaceOf(el);
+    let rect = surface.getBoundingClientRect();
+    if (!rect.width || !rect.height || !surface.animate) return;
+
+    const computed = getComputedStyle(surface);
+    const layer = document.createElement('span');
+    const wave = document.createElement('i');
+    layer.className = 'pm-ripple';
+    layer.setAttribute('aria-hidden', 'true');
+    layer.style.borderRadius = computed.borderRadius;
+    layer.style.color = computed.color;
+
+    const px = Math.min(Math.max(x - rect.left, 0), rect.width);
+    const py = Math.min(Math.max(y - rect.top, 0), rect.height);
+    const radius = Math.hypot(Math.max(px, rect.width - px), Math.max(py, rect.height - py));
+    Object.assign(wave.style, {
+      left: (px - radius) + 'px',
+      top: (py - radius) + 'px',
+      width: (radius * 2) + 'px',
+      height: (radius * 2) + 'px'
+    });
+    layer.appendChild(wave);
+
+    // Rows inside a scrolling list must not ripple outside the visible list.
+    const scroller = el.closest('.list, .menu, .spanel, .mbody, .stabs');
+    const clip = scroller ? scroller.getBoundingClientRect() : null;
+
+    function place() {
+      Object.assign(layer.style, {
+        left: rect.left + 'px',
+        top: rect.top + 'px',
+        width: rect.width + 'px',
+        height: rect.height + 'px'
+      });
+      if (clip) {
+        const top = Math.max(0, clip.top - rect.top);
+        const bottom = Math.max(0, rect.bottom - clip.bottom);
+        layer.style.clipPath = 'inset(' + top + 'px 0 ' + bottom + 'px 0)';
+      }
+    }
+    place();
+
+    // Only the fullscreen element is painted in fullscreen mode.
+    (document.fullscreenElement || document.webkitFullscreenElement || document.body).appendChild(layer);
+
+    wave.animate(
+      [{ transform: 'scale(.12)' }, { transform: 'scale(1)' }],
+      { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' }
+    );
+    wave.animate(
+      [{ opacity: .2 }, { opacity: .16, offset: .5 }, { opacity: 0 }],
+      { duration: 520, easing: 'ease-out', fill: 'forwards' }
+    );
+
+    const host = el.closest(OVERLAYS);
+    const started = performance.now();
+    (function follow() {
+      if (!layer.isConnected) return;
+      if (performance.now() - started > 560) { layer.remove(); return; }
+      // The screen that held the control has closed.
+      if (host && !host.classList.contains('show')) { layer.remove(); return; }
+      // A screen that opened on top of the control should not show its ripple.
+      for (const overlay of document.querySelectorAll(OVERLAYS)) {
+        if (!overlay.contains(el) && el.isConnected) { layer.remove(); return; }
+      }
+      if (surface.isConnected) {
+        const next = surface.getBoundingClientRect();
+        if (!next.width) { layer.remove(); return; }
+        rect = next;
+        place();
+      }
+      requestAnimationFrame(follow);
+    })();
+
+    // Timer fallback: background tabs pause animation frames.
+    setTimeout(() => layer.remove(), 700);
+  }
+
+  function flush() {
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    const p = pending;
+    pending = null;
+    ripple(p.el, p.x, p.y);
+  }
+
+  function cancel() {
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pending = null;
+  }
+
+  document.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || event.isPrimary === false) return;
+    const el = findTarget(event.target);
+    if (!el) return;
+    cancel();
+    if (event.pointerType === 'mouse') {
+      ripple(el, event.clientX, event.clientY);
+      return;
+    }
+    pending = { el, x: event.clientX, y: event.clientY, id: event.pointerId, timer: 0 };
+    pending.timer = setTimeout(flush, TOUCH_DELAY);
+  }, { capture: true, passive: true });
+
+  document.addEventListener('pointermove', event => {
+    if (pending && event.pointerId === pending.id &&
+        Math.hypot(event.clientX - pending.x, event.clientY - pending.y) > SLOP) cancel();
+  }, { capture: true, passive: true });
+
+  document.addEventListener('pointerup', event => {
+    if (pending && event.pointerId === pending.id) flush();
+  }, { capture: true, passive: true });
+
+  document.addEventListener('pointercancel', cancel, { capture: true, passive: true });
+  document.addEventListener('scroll', cancel, { capture: true, passive: true });
+
+  // Keyboard activation ripples from the centre of the control.
+  document.addEventListener('keydown', event => {
+    if (event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return;
+    const el = findTarget(event.target);
+    if (!el || el !== event.target) return;
+    const rect = el.getBoundingClientRect();
+    ripple(el, rect.left + rect.width / 2, rect.top + rect.height / 2);
+  }, true);
 })();
