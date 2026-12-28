@@ -34,6 +34,7 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.cjs" defer crossorigin="anonymous"></script>
 
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -628,6 +629,7 @@ input[type=range]::-moz-range-track{background:transparent}
 <input type="file" id="dirIn" webkitdirectory multiple hidden>
 <input type="file" id="subIn" accept=".srt,.vtt,text/vtt" hidden>
 
+<script src="./media-language.js"></script>
 <script>
 (()=>{
 'use strict';
@@ -707,6 +709,11 @@ const S={items:[],cur:null,tab:'queue',q:'',kind:null,hist:{recent:[],stack:[]},
 const V=$('#media'),stage=$('#stage'),app=$('#app'),listEl=$('#list');
 const byId=id=>S.items.find(i=>i.id===id);
 const cur=()=>byId(S.cur);
+const languageController=window.PlayMediaLanguage?.create({
+  media:V,
+  getItem:cur,
+  onUpdate:updateLanguagePanel
+});
 
 /* ---------- Toast / flash ---------- */
 function toast(msg,type='',icon){
@@ -1088,6 +1095,7 @@ function load(id,{play=true,start=null}={}){
   const it=byId(id);if(!it)return;
   S.cur=id;S.ab={a:null,b:null};updateAB();
   V.src=it.url;V.defaultPlaybackRate=P.speed;V.playbackRate=P.speed;V.loop=P.repeat==='one';V.volume=P.vol;V.muted=P.muted;
+  languageController?.setItem(it);
   setKind(it.kind);applyVideoFx();
   setMeta(it);
   clearSubs();if(it.sub)loadSubFile(it.sub,true);
@@ -1100,6 +1108,7 @@ function load(id,{play=true,start=null}={}){
   if(play)V.play().catch(()=>{toast('Press play to start','','play')});
 }
 function closeMedia(){
+  languageController?.clear();
   V.pause();V.removeAttribute('src');V.load();S.cur=null;setKind('none');
   $('#tTitle').textContent='Play Media';$('#tSub').textContent='Nothing playing';document.title='Play Media';
   setIcon($('#btnPlay'),'play');clearSubs();updateProgress();renderList();stage.classList.remove('idle');
@@ -1476,6 +1485,48 @@ const cSwitch=(p,l,h)=>`<div class="r"><div class="rl"><b>${l}</b>${h?`<small>${
 const cRange=(p,l,min,max,step,h)=>`<div class="r"><div class="rl"><b>${l}</b>${h?`<small>${h}</small>`:''}</div><div class="rr"><input type="range" data-p="${p}" min="${min}" max="${max}" step="${step}" value="${getP(p)}"><output data-out="${p}"></output></div></div>`;
 const cSeg=(p,l,opts,h)=>`<div class="r"><div class="rl"><b>${l}</b>${h?`<small>${h}</small>`:''}</div><div class="seg">${opts.map(([v,t])=>`<button data-seg="${p}" data-val="${v}" class="${String(getP(p))===String(v)?'on':''}">${t}</button>`).join('')}</div></div>`;
 const cSelect=(p,l,opts,num)=>`<div class="r"><div class="rl"><b>${l}</b></div><select class="sel" data-p="${p}" ${num?'data-num':''}>${opts.map(([v,t])=>`<option value="${v}" ${String(getP(p))===String(v)?'selected':''}>${t}</option>`).join('')}</select></div>`;
+function languagePanelMarkup(){
+  const state=languageController?.getState()||{tracks:[],selectedId:null,preferred:'auto',status:'Choose a media file to inspect its audio tracks.',busy:false,progress:null};
+  const choices=languageController?.getLanguageChoices?.()||[['auto','Auto (file default)']];
+  const preferredOptions=choices.map(([value,label])=>`<option value="${esc(value)}" ${state.preferred===value?'selected':''}>${esc(label)}</option>`).join('');
+  const trackOptions=state.tracks.length
+    ?state.tracks.map(track=>`<option value="${track.id}" ${state.selectedId===track.id?'selected':''}>${esc(languageController.trackLabel(track))}</option>`).join('')
+    :'<option value="">No audio tracks found yet</option>';
+  return `<div class="r"><div class="rl"><b>Preferred audio language</b><small>Automatically choose this language whenever a file contains it. Auto uses the file's default audio stream.</small></div><select class="sel" id="pm2LangPreferred">${preferredOptions}</select></div>`+
+    `<div class="r"><div class="rl"><b>Audio tracks in this file</b><small>Switch between languages embedded in the current media file.</small></div><select class="sel" id="pm2AudioTrack" ${state.tracks.length<2?'disabled':''}>${trackOptions}</select></div>`+
+    `<div class="note" id="pm2LanguageStatus" role="status" aria-live="polite">${esc(state.status)}</div>`+
+    `<progress id="pm2LanguageProgress" max="100" value="${state.progress??0}" style="width:100%;height:4px;margin-top:10px" ${state.busy&&state.progress!=null?'':'hidden'}></progress>`;
+}
+function updateLanguagePanel(state=languageController?.getState()){
+  const panel=$('#spanel');
+  if(!panel||panel.dataset.t!=='languages'||!state)return;
+  const pref=$('#pm2LangPreferred',panel);
+  const trackSelect=$('#pm2AudioTrack',panel);
+  const status=$('#pm2LanguageStatus',panel);
+  const progress=$('#pm2LanguageProgress',panel);
+  if(pref){
+    const choices=languageController?.getLanguageChoices?.()||[['auto','Auto (file default)']];
+    const signature=choices.map(([value])=>value).join('|');
+    if(pref.dataset.signature!==signature){
+      pref.innerHTML=choices.map(([value,label])=>`<option value="${esc(value)}">${esc(label)}</option>`).join('');
+      pref.dataset.signature=signature;
+    }
+    if(document.activeElement!==pref)pref.value=state.preferred||'auto';
+  }
+  if(trackSelect){
+    const signature=state.tracks.map(t=>`${t.id}:${t.language}:${t.name}:${t.isDefault}`).join('|');
+    if(trackSelect.dataset.signature!==signature){
+      trackSelect.innerHTML=state.tracks.length
+        ?state.tracks.map(track=>`<option value="${track.id}">${esc(languageController.trackLabel(track))}</option>`).join('')
+        :'<option value="">No audio tracks found yet</option>';
+      trackSelect.dataset.signature=signature;
+    }
+    trackSelect.disabled=state.tracks.length<2;
+    if(state.selectedId!=null&&document.activeElement!==trackSelect)trackSelect.value=String(state.selectedId);
+  }
+  if(status)status.textContent=state.status;
+  if(progress){progress.hidden=!(state.busy&&state.progress!=null);if(state.progress!=null)progress.value=state.progress;}
+}
 const PANELS={
   playback:()=>
     cSwitch('autoplay','Auto-play on import','Start playing as soon as files are added.')+
@@ -1499,6 +1550,7 @@ const PANELS={
     `<div class="r"><div class="rl"><b>Subtitle file</b><small>${S.sub.name?esc(S.sub.name)+' · '+S.sub.cues.length+' lines':'Load a .srt or .vtt file. Matching file names are picked up automatically.'}</small></div><div class="seg"><button data-do="sub-load">Load…</button>${S.sub.name?'<button data-do="sub-clear">Remove</button>':''}</div></div>`+
     `<div class="r"><div class="rl"><b>Delay</b><small>Shift subtitles earlier or later.</small></div><div class="seg"><button data-do="sub-off" data-val="-0.5">−0.5s</button><button data-do="sub-off" data-val="0" id="subOffLbl">${S.sub.offset.toFixed(1)}s</button><button data-do="sub-off" data-val="0.5">+0.5s</button></div></div>`+
     cRange('subSize','Size',60,220,5)+cSwitch('subBg','Background box')+cSeg('subColor','Colour',[['#ffffff','White'],['#d4d4d4','Grey'],['#ffe66d','Yellow']]),
+  languages:()=>languagePanelMarkup(),
   look:()=>
     cSeg('theme','Theme',[['dark','Dark'],['light','Light'],['auto','Auto']])+
     cSeg('tone','Tone',[['neutral','Neutral'],['warm','Warm'],['cool','Cool']],'Tints the grey scale very slightly. Everything stays monochrome.')+
@@ -1515,7 +1567,7 @@ const DO={
   'sub-off':el=>{const d=+el.dataset.val;S.sub.offset=d===0?0:Math.round((S.sub.offset+d)*10)/10;$('#subOffLbl').textContent=S.sub.offset.toFixed(1)+'s';renderSubs(true)}
 };
 function openSettings(tab='playback'){
-  const tabs=[['playback','Playback','play'],['audio','Audio','eq'],['video','Video','film'],['subs','Subtitles','cc'],['look','Appearance','palette']];
+  const tabs=[['playback','Playback','play'],['audio','Audio','eq'],['languages','Language','cc'],['video','Video','film'],['subs','Subtitles','cc'],['look','Appearance','palette']];
   openModal('Settings',`<div class="set"><nav class="stabs">${tabs.map(([k,n,i])=>`<button class="stab" data-t="${k}">${ic(i)}${n}</button>`).join('')}</nav><section class="spanel" id="spanel"></section></div>`,{cls:'wide',flush:true,onMount(b){
     const show=t=>{
       $$('.stab',b).forEach(x=>x.classList.toggle('on',x.dataset.t===t));
@@ -1525,6 +1577,7 @@ function openSettings(tab='playback'){
       $$('[data-eq]',p).forEach(r=>r.oninput=()=>{P.eq.gains[+r.dataset.eq]=+r.value;P.eq.preset='custom';r.parentNode.querySelector('output').textContent=r.value;eqs.value='custom';applyEQ();save()});
       const pre=$('[data-eqpre]',p);if(pre)pre.oninput=()=>{P.eq.pre=+pre.value;pre.parentNode.querySelector('output').textContent=pre.value;applyEQ();save()};
       if(t==='audio')ensureAudio();
+      if(t==='languages')updateLanguagePanel();
     };
     b.addEventListener('click',e=>{
       const t=e.target.closest('.stab');if(t){show(t.dataset.t);return}
@@ -1536,6 +1589,10 @@ function openSettings(tab='playback'){
       const t=e.target;if(!t.dataset.p)return;
       const v=t.type==='checkbox'?t.checked:t.type==='range'?+t.value:t.hasAttribute('data-num')?+t.value:t.value;
       setP(t.dataset.p,v);syncOut(b);
+    });
+    b.addEventListener('change',e=>{
+      if(e.target.id==='pm2LangPreferred')languageController?.setPreferredLanguage(e.target.value);
+      if(e.target.id==='pm2AudioTrack'&&e.target.value!=='')void languageController?.select(Number(e.target.value));
     });
     show(tab);
   }});

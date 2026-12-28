@@ -31,6 +31,7 @@
 
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js" defer onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jsmediatags@3.9.5/dist/jsmediatags.min.js';document.head.appendChild(s)"></script>
+<script src="https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.cjs" defer crossorigin="anonymous"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 input{-webkit-user-select:text;user-select:text}
@@ -276,6 +277,26 @@ kbd{font-size:11px;padding:2px 6px;border-radius:6px;border:1px solid var(--line
   .time{font-size:14px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
+
+/* ---------- Added audio-language settings screen ---------- */
+.pm-settings{position:fixed;inset:0;z-index:94;display:none;place-items:center;padding:18px;background:rgba(0,0,0,.64);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.pm-settings.show{display:grid}
+.pm-settings-card{width:min(540px,100%);max-height:min(86dvh,680px);overflow:auto;border:1px solid var(--line2);border-radius:22px;background:var(--panel);color:var(--fg);box-shadow:0 30px 90px rgba(0,0,0,.5)}
+.pm-settings-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 20px 16px;border-bottom:1px solid var(--line)}
+.pm-settings-head h2{font-size:17px;font-weight:750;letter-spacing:.01em}
+.pm-settings-head p{margin-top:4px;font-size:12px;color:var(--mut);line-height:1.45}
+.pm-settings-body{padding:8px 20px 20px}
+.pm-settings-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(160px,210px);align-items:center;gap:16px;padding:16px 0;border-bottom:1px solid var(--line)}
+.pm-settings-row:last-of-type{border-bottom:0}
+.pm-settings-row b{display:block;font-size:13px;font-weight:650}
+.pm-settings-row small{display:block;margin-top:4px;color:var(--mut);font-size:11.5px;line-height:1.45}
+.pm-settings-select{width:100%;min-width:0;height:38px;padding:0 10px;border:1px solid var(--line2);border-radius:10px;background:var(--bg);color:var(--fg);font-size:12.5px;outline:0}
+.pm-settings-select:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+.pm-settings-select option{background:var(--panel);color:var(--fg)}
+.pm-settings-status{margin-top:12px;padding:11px 12px;border:1px solid var(--line);border-radius:11px;background:var(--s1);color:var(--mut);font-size:11.5px;line-height:1.5;overflow-wrap:anywhere}
+.pm-settings-progress{display:block;width:100%;height:4px;margin-top:9px;accent-color:var(--fg)}
+.pm-settings-progress[hidden]{display:none}
+@media(max-width:520px){.pm-settings{padding:12px}.pm-settings-card{border-radius:18px}.pm-settings-head{padding:17px 16px 14px}.pm-settings-body{padding:6px 16px 16px}.pm-settings-row{grid-template-columns:1fr;gap:9px}}
 </style>
 </head>
 <body>
@@ -368,6 +389,7 @@ kbd{font-size:11px;padding:2px 6px;border-radius:6px;border:1px solid var(--line
           </div>
           <button class="txt" id="bSpeed" data-act="speed" title="Speed ([ and ])">1×</button>
           <button class="ib" id="bCC" data-act="cc" data-i="cc" aria-label="Subtitles" title="Subtitles (C)"></button>
+          <button class="ib" id="bSettings" data-act="settings" data-i="settings" aria-label="Settings" title="Settings"></button>
           <button class="ib pipb" data-act="pip" data-i="pip" aria-label="Picture in picture" title="Picture in picture"></button>
           <button class="ib" id="bFs" data-act="fs" data-i="fs" aria-label="Fullscreen" title="Fullscreen (F)"></button>
         </div>
@@ -395,10 +417,31 @@ kbd{font-size:11px;padding:2px 6px;border-radius:6px;border:1px solid var(--line
   <div>Light / dark theme <kbd>T</kbd></div>
   <div>Jump to a point in the file <span><kbd>0</kbd>–<kbd>9</kbd></span></div>
 </div></div>
+<div class="pm-settings" id="settingsScreen" aria-hidden="true">
+  <section class="pm-settings-card" role="dialog" aria-modal="true" aria-labelledby="pmSettingsTitle">
+    <header class="pm-settings-head">
+      <div><h2 id="pmSettingsTitle">Settings</h2><p>Choose your preferred audio language and the track used by this file.</p></div>
+      <button class="ib" type="button" data-settings-close data-i="x" aria-label="Close settings" title="Close"></button>
+    </header>
+    <div class="pm-settings-body">
+      <div class="pm-settings-row">
+        <div><b>Preferred audio language</b><small>Play this language automatically when the file contains it. Auto uses the file's default track.</small></div>
+        <select class="pm-settings-select" id="pm1PreferredAudioLanguage" aria-label="Preferred audio language"></select>
+      </div>
+      <div class="pm-settings-row">
+        <div><b>Audio track in this file</b><small>Switch between audio streams embedded in the current video or song.</small></div>
+        <select class="pm-settings-select" id="pm1AudioTrack" aria-label="Audio track" disabled><option value="">No file loaded</option></select>
+      </div>
+      <div class="pm-settings-status" id="pm1AudioStatus" role="status" aria-live="polite">Choose a media file to inspect its audio tracks.</div>
+      <progress class="pm-settings-progress" id="pm1AudioProgress" max="100" value="0" hidden></progress>
+    </div>
+  </section>
+</div>
 <input type="file" id="fileIn" multiple hidden accept="audio/*,video/*,.mp3,.wav,.ogg,.oga,.opus,.m4a,.aac,.flac,.weba,.mp4,.m4v,.webm,.mov,.ogv,.mkv,.srt,.vtt">
 <input type="file" id="dirIn" webkitdirectory multiple hidden>
 <input type="file" id="subIn" hidden>
 
+<script src="./media-language.js"></script>
 <script>
 (()=>{'use strict';
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
@@ -427,6 +470,7 @@ fsx:'<path d="M9 3v5a1 1 0 0 1-1 1H3M15 3v5a1 1 0 0 0 1 1h5M9 21v-5a1 1 0 0 0-1-
 pip:'<rect x="2.5" y="4" width="19" height="16" rx="2.5"/><rect x="11.5" y="11.5" width="7" height="5" rx="1" fill="currentColor"/>',
 cc:'<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M7.5 10.2a2 2 0 0 0 0 3.6M14.5 10.2a2 2 0 0 0 0 3.6"/>',
 panel:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>',
+settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.7 2.94-.08-.02a1.7 1.7 0 0 0-1.78.52l-.06.07h-3.4l-.03-.09a1.7 1.7 0 0 0-1.45-1.08l-.1-.01-1.7-2.94.06-.07A1.7 1.7 0 0 0 9.9 14.5l-.09-.04v-3.4l.09-.03a1.7 1.7 0 0 0 1.08-1.45l.01-.1 2.94-1.7.07.06a1.7 1.7 0 0 0 1.88.34l.06-.03 2.94 1.7-.02.08a1.7 1.7 0 0 0 .52 1.78l.07.06v3.4z" transform="translate(-1.5 -1.5) scale(1.125)"/>',
 x:'<path d="M18 6 6 18M6 6l12 12"/>',
 plus:'<path d="M12 5v14M5 12h14"/>',
 folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
@@ -442,7 +486,7 @@ const svg=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 
 /* ---------- State ---------- */
 const V=$('#v'),app=$('#app'),stage=$('#stage'),seek=$('#seek'),list=$('#list'),dock=$('#dock');
-const toastEl=$('#toast'),helpEl=$('#help'),veil=$('#veil');
+const toastEl=$('#toast'),helpEl=$('#help'),veil=$('#veil'),settingsScreen=$('#settingsScreen');
 const S={items:[],cur:null,tab:'queue',q:'',repeat:0,shuffle:false,speed:1,ab:null,subsOn:false,native:false,remain:false,resumeAt:0,tapT:0,last:{t:0,s:0},clearArm:0,uid:0,hist:[],played:new Set(),auto:false,errRun:0};
 const SPEEDS=[.5,.75,1,1.25,1.5,2];
 const P=Object.assign({vol:.8,muted:false,theme:'dark',lib:true,skip:10},store.g('frame.prefs',{}));
@@ -451,6 +495,12 @@ if(!Array.isArray(recent))recent=[];
 const savePrefs=()=>store.s('frame.prefs',P);
 const cur=()=>S.items.find(i=>i.id===S.cur);
 const isVid=()=>cur()?.kind==='video';
+const languageController=window.PlayMediaLanguage?.create({
+  media:V,
+  getItem:cur,
+  onUpdate:updateLanguageSettings
+});
+
 const setOn=(el,on)=>{el.classList.toggle('on',!!on);el.setAttribute('aria-pressed',String(!!on))};
 /* iOS ignores programmatic volume; detect it so we don't show a dead slider */
 const volOK=(()=>{try{const a=document.createElement('audio');a.volume=.5;return a.volume===.5}catch(_){return true}})();
@@ -708,6 +758,7 @@ function setPos(){
   }catch(_){}
 }
 function reset(){
+  languageController?.clear();
   V.pause();V.removeAttribute('src');V.load();
   $$('track',V).forEach(t=>t.remove());trackEl=null;
   S.cur=null;S.ab=null;stage.dataset.kind='none';
@@ -727,6 +778,7 @@ function load(id,play,back,auto){
   abWatch();setOn($('#bAB'),false);
   stage.dataset.kind=it.kind;
   V.src=it.url;V.defaultPlaybackRate=S.speed;V.playbackRate=S.speed;
+  languageController?.setItem(it);
   S.resumeAt=store.g('frame.pos:'+it.key,0);
   show(it);setTrack(it);setMeta(it);
   recent=[it.key,...recent.filter(k=>k!==it.key)].slice(0,30);store.s('frame.recent',recent);
@@ -1012,6 +1064,48 @@ V.addEventListener('leavepictureinpicture',()=>{S.native=false;applyTrackMode()}
 V.addEventListener('webkitbeginfullscreen',()=>{S.native=true;applyTrackMode()});
 V.addEventListener('webkitendfullscreen',()=>{S.native=false;applyTrackMode()});
 
+/* ---------- Audio-language settings ---------- */
+function updateLanguageSettings(state=languageController?.getState()){
+  if(!state||!settingsScreen)return;
+  const pref=$('#pm1PreferredAudioLanguage',settingsScreen);
+  const trackSelect=$('#pm1AudioTrack',settingsScreen);
+  const status=$('#pm1AudioStatus',settingsScreen);
+  const progress=$('#pm1AudioProgress',settingsScreen);
+  if(pref){
+    const choices=languageController?.getLanguageChoices?.()||[['auto','Auto (file default)']];
+    const signature=choices.map(([v])=>v).join('|');
+    if(pref.dataset.signature!==signature){
+      pref.innerHTML=choices.map(([value,label])=>`<option value="${esc(value)}">${esc(label)}</option>`).join('');
+      pref.dataset.signature=signature;
+    }
+    if(document.activeElement!==pref)pref.value=state.preferred||'auto';
+  }
+  if(trackSelect){
+    const signature=state.tracks.map(t=>`${t.id}:${t.language}:${t.name}:${t.isDefault}`).join('|');
+    if(trackSelect.dataset.signature!==signature){
+      trackSelect.innerHTML=state.tracks.length
+        ?state.tracks.map(t=>`<option value="${t.id}">${esc(languageController.trackLabel(t))}</option>`).join('')
+        :'<option value="">No audio tracks found</option>';
+      trackSelect.dataset.signature=signature;
+    }
+    trackSelect.disabled=state.tracks.length<2;
+    if(state.selectedId!=null&&document.activeElement!==trackSelect)trackSelect.value=String(state.selectedId);
+  }
+  if(status)status.textContent=state.status;
+  if(progress){progress.hidden=!(state.busy&&state.progress!=null);if(state.progress!=null)progress.value=state.progress;}
+}
+function toggleSettings(on){
+  const show=on??!settingsScreen.classList.contains('show');
+  settingsScreen.classList.toggle('show',show);
+  settingsScreen.setAttribute('aria-hidden',String(!show));
+  if(show){updateLanguageSettings();$('#pm1PreferredAudioLanguage',settingsScreen)?.focus({preventScroll:true});}
+}
+settingsScreen.addEventListener('click',e=>{
+  if(e.target===settingsScreen||e.target.closest('[data-settings-close]'))toggleSettings(false);
+});
+$('#pm1PreferredAudioLanguage').addEventListener('change',e=>languageController?.setPreferredLanguage(e.target.value));
+$('#pm1AudioTrack').addEventListener('change',e=>{if(e.target.value!=='')void languageController?.select(Number(e.target.value));});
+
 /* ---------- Theme, library, help ---------- */
 function applyTheme(){
   document.documentElement.dataset.theme=P.theme;
@@ -1032,7 +1126,7 @@ function onFs(){
   const fs=document.fullscreenElement||document.webkitFullscreenElement;
   $('#bFs').innerHTML=svg(fs?'fsx':'fs');
   const host=fs||document.body;
-  [toastEl,helpEl,veil].forEach(el=>{if(el.parentNode!==host)host.appendChild(el)});
+  [toastEl,helpEl,veil,settingsScreen].forEach(el=>{if(el.parentNode!==host)host.appendChild(el)});
 }
 ['fullscreenchange','webkitfullscreenchange'].forEach(ev=>document.addEventListener(ev,onFs));
 
@@ -1045,7 +1139,7 @@ const ACT={
   shuffle:toggleShuffle,repeat:cycleRepeat,ab:cycleAB,
   mute:toggleMute,speed:cycleSpeed,cc:toggleCC,
   pip:togglePiP,fs:toggleFS,lib:toggleLib,theme:toggleTheme,
-  help:()=>toggleHelp(),clear:clearAll
+  help:()=>toggleHelp(),settings:()=>toggleSettings(),clear:clearAll
 };
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b)return;
@@ -1077,7 +1171,8 @@ const NO_REPEAT=/^( |k|m|f|s|r|a|c|t|n|p|b|o|\?|\\)$/i;
 addEventListener('keydown',e=>{
   const t=e.target,tag=t.tagName;
   if(e.key==='Escape'){
-    if(helpEl.classList.contains('show'))toggleHelp(false);
+    if(settingsScreen.classList.contains('show'))toggleSettings(false);
+    else if(helpEl.classList.contains('show'))toggleHelp(false);
     else app.classList.remove('open');
     return;
   }

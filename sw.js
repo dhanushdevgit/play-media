@@ -4,7 +4,7 @@
    Personal media files are never cached or uploaded. */
 
 const CACHE_PREFIX = 'play-media-shell-';
-const CACHE_VERSION = 'v2.1.9'; // Increment when deploying updated app files.
+const CACHE_VERSION = 'v2.2.0'; // Increment when deploying updated app files.
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
 
 const SHELL_FILES = [
@@ -14,6 +14,7 @@ const SHELL_FILES = [
   './MediaPlayer2.html',
   './manifest.webmanifest',
   './media-access.js',
+  './media-language.js',
   './icons/favicon.svg',
   './icons/icon-192.webp',
   './icons/icon-512.webp',
@@ -25,6 +26,12 @@ const SHELL_URLS = SHELL_FILES.map(
   path => new URL(path, self.registration.scope).href
 );
 
+// Pinned browser build used by media-language.js. It is cached separately so
+// a temporary CDN outage cannot prevent installation of the local app shell.
+const EXTERNAL_SHELL_URLS = [
+  'https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.cjs'
+];
+
 /* INSTALL */
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -32,6 +39,11 @@ self.addEventListener('install', event => {
 
     try {
       await cache.addAll(SHELL_URLS);
+      try {
+        await cache.addAll(EXTERNAL_SHELL_URLS);
+      } catch (error) {
+        console.warn('Play Media: optional media inspection library was not cached:', error);
+      }
       await self.skipWaiting();
     } catch (error) {
       await caches.delete(CACHE_NAME);
@@ -67,8 +79,9 @@ self.addEventListener('fetch', event => {
 
   const url = new URL(request.url);
 
-  // Never intercept requests to other origins.
-  if (url.origin !== self.location.origin) return;
+  // Only the explicitly pinned media library is allowed cross-origin.
+  const isExternalShell = EXTERNAL_SHELL_URLS.includes(url.href);
+  if (url.origin !== self.location.origin && !isExternalShell) return;
 
   // Navigation: network first, cached app shell as offline fallback.
   if (request.mode === 'navigate') {
@@ -91,8 +104,8 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Only cache the explicitly listed application shell files.
-  if (SHELL_URLS.includes(url.href)) {
+  // Only cache the explicitly listed application shell files and pinned library.
+  if (SHELL_URLS.includes(url.href) || isExternalShell) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
       const cached = await cache.match(request);
